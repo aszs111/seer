@@ -143,18 +143,19 @@ function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';cl
 async function getJSON(name,onp){
   if(files[name])return files[name];
   const r=await fetch('data/'+name);
+  if(!r.ok)throw new Error('HTTP '+r.status);
   if(!r.body||!onp){files[name]=await r.json();return files[name]}
   const rd=r.body.getReader();let got=0,parts=[];
   for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;onp(got)}
   const all=new Uint8Array(got);let o=0;for(const p of parts){all.set(p,o);o+=p.length}
   files[name]=JSON.parse(new TextDecoder().decode(all));return files[name];
 }
-async function chunk(c){if(cache.has(c))return cache.get(c);const p=getJSON('t'+String(c).padStart(2,'0')+'.json');cache.set(c,p);return p}
+async function chunk(c){if(cache.has(c))return cache.get(c);const name='t'+String(c).padStart(2,'0')+'.json';const p=getJSON(name).catch(e=>{cache.delete(c);delete files[name];throw e});cache.set(c,p);return p}
 
 const VOLW=['','الأول','الثاني','الثالث','الرابع','الخامس','السادس','السابع','الثامن','التاسع','العاشر','الحادي عشر','الثاني عشر','الثالث عشر','الرابع عشر','الخامس عشر','السادس عشر','السابع عشر','الثامن عشر','التاسع عشر','العشرون','الحادي والعشرون','الثاني والعشرون','الثالث والعشرون'];
 function refTxt(u,pg){const e=BYU.get(u);if(!e)return'';if(e.k==='bio')return `ج${AN(e.v)}${pg?' ص'+AN(pg):''}`;return e.k==='sira'?'السيرة النبوية':'سير الخلفاء الراشدين'}
 function unitName(u){const e=BYU.get(u);return e?e.t:''}
-function fmt(t,hl){let s=esc(t).replace(/\{([^{}]+)\}/g,'<span class="ay">﴿$1﴾</span>');if(hl){try{const w=hl.trim();if(w){const re=new RegExp('('+[...w].map(ch=>ch.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).map(ch=>/[اأإآ]/.test(ch)?'[اأإآٱ]':ch==='ي'?'[يى]':ch==='ه'?'[هة]':ch).join('[\\u064B-\\u0652\\u0640]*')+')','g');s=s.replace(re,'<mark>$1</mark>')}}catch(e){}}return s}
+function fmt(t,hl){let s=esc(t).replace(/\{([^{}]+)\}/g,'<span class="ay">﴿$1﴾</span>');if(hl){try{const ws=hl.trim().split(/\s+/).filter(x=>x.length>1);if(ws.length){const pat=w=>[...norm(w)].map(ch=>ch.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).map(ch=>ch==='ا'?'[اأإآٱ]':ch==='ي'?'[يى]':ch==='ه'?'[هة]':ch).join('[\\u064B-\\u0652\\u0640]*');const re=new RegExp('('+ws.map(pat).join('|')+')','g');s=s.replace(re,'<mark>$1</mark>')}}catch(e){}}return s}
 
 /* ---------- favourites */
 let FAV=store.get('fav',[]);
@@ -327,22 +328,70 @@ V.wafayat=()=>{
 };
 
 V.search=()=>{
-  M.innerHTML=`<h2 class="sec">البحث الشامل</h2><p class="lead">يبحث في نص الكتاب كله دون اعتبار للتشكيل والهمزات. أول بحث يحمّل الأجزاء (نحو ٢٣ م.ب).</p>
-  <form id="sf" class="row"><input type="search" id="sq" placeholder="اكتب كلمة أو عبارة…"><select id="ss" aria-label="النطاق"><option value="all">الكتاب كله</option><option value="0">السيرة والخلفاء</option><option value="b">التراجم</option></select><button class="more" style="margin:0">ابحث</button></form><p class="lead" id="sp"></p><div id="box"></div>`;
-  $('#sf').onsubmit=async e=>{e.preventDefault();
-    const raw=$('#sq').value.trim(),q=norm(raw);if(q.length<2)return;
-    const sc=$('#ss').value,cs=sc==='0'?[0]:sc==='b'?[...Array(23)].map((_,i)=>i+1):[...Array(24)].map((_,i)=>i);
-    const res=[];$('#box').innerHTML='';
-    for(const c of cs){$('#sp').textContent=`يبحث في ${c?'الجزء '+VOLW[c]:'السيرة والخلفاء'}… وجد ${AN(res.length)}`;
-      const arr=await chunk(c);
-      if(!arr.n)arr.n=arr.map(p=>norm(p[0]));
-      arr.n.forEach((t,o)=>{if(t.includes(q)&&res.length<1500)res.push({c,o,x:arr[o][0],pg:arr[o][1],u:unitAt(c,o)})});
-      if(res.length>=1500)break;}
-    $('#sp').textContent=`${AN(res.length)} نتيجة${res.length>=1500?' (أول ١٥٠٠)':''}`;
-    pagedCards($('#box'),res,raw);
-  };
+  const st=store.get('srch',{m:'all',s:'all'});
+  M.innerHTML=`<h2 class="sec">البحث الشامل</h2><p class="lead">في نص الكتاب كله، دون اعتبار للتشكيل والهمزات والتاء المربوطة. تظهر النتائج أولًا بأول، وأول بحث يحمّل الأجزاء (نحو ٢٣ م.ب) ثم تُحفظ.</p>
+  <form id="sf"><div class="row"><input type="search" id="sq" placeholder="اكتب كلمة أو أكثر…" enterkeyhint="search"><button class="more" style="margin:0" id="sgo">ابحث</button></div>
+  <div class="row"><select id="sm" aria-label="طريقة البحث"><option value="all">كل الكلمات (في أي ترتيب)</option><option value="phrase">العبارة كما هي</option></select>
+  <select id="ss" aria-label="النطاق"><option value="all">الكتاب كله</option><option value="0">السيرة والخلفاء</option><option value="b">التراجم</option>${VOLW.slice(1).map((w,i)=>`<option value="${i+1}">الجزء ${w}</option>`).join('')}</select></div></form>
+  <p class="lead" id="sp" aria-live="polite"></p><div id="box"><div class="cl"></div><button class="more" id="smore" hidden>المزيد</button></div>`;
+  $('#sm').value=st.m;$('#ss').value=st.s;
+  if(S.last){$('#sq').value=S.last.q;showRes(true)}
+  $('#sf').onsubmit=e=>{e.preventDefault();runSearch()};
+  $('#smore').onclick=()=>showRes(false);
+  bindCards($('#box .cl'),S.res);
 };
-function unitAt(c,o){let best=null;for(const e of IDX){if(e.c===c&&e.f<=o&&o<e.l)return e.i}return best}
+const S={res:[],shown:0,last:null,w:null,id:0,fails:[],q:''};
+function searchWorker(){
+  if(S.w)return S.w;
+  try{S.w=new Worker('search-worker.js')}catch(e){S.w=null}
+  return S.w;
+}
+function showRes(reset){
+  const cl=$('#box .cl');if(!cl)return;
+  if(reset){cl.innerHTML='';S.shown=0;bindCards(cl,S.res)}
+  const upto=Math.min(S.res.length,S.shown+40);
+  if(upto>S.shown){cl.insertAdjacentHTML('beforeend',S.res.slice(S.shown,upto).map((it,k)=>card(it,S.shown+k,S.q)).join(''));S.shown=upto}
+  $('#smore').hidden=S.shown>=S.res.length;
+}
+function searchStatus(msg){const p=$('#sp');if(p)p.textContent=msg}
+async function runSearch(){
+  const raw=$('#sq').value.trim(),q=norm(raw);
+  if(q.replace(/\s/g,'').length<2){searchStatus('اكتب حرفين على الأقل.');return}
+  const m=$('#sm').value,s=$('#ss').value;store.set('srch',{m,s});
+  const chunks=s==='all'?[...Array(24)].map((_,i)=>i):s==='0'?[0]:s==='b'?[...Array(23)].map((_,i)=>i+1):[+s];
+  S.res.length=0;S.fails=[];S.q=raw;S.last={q:raw};const id=++S.id;showRes(true);
+  const LIMIT=3000;
+  const onMsg=d=>{
+    if(d.id!==id)return;
+    if(d.type==='progress')searchStatus(`يبحث في ${d.c?'الجزء '+VOLW[d.c]:'السيرة والخلفاء'}… وجد ${AN(S.res.length)}`);
+    else if(d.type==='hits'){for(const [c,o,x,pg] of d.hits)S.res.push({c,o,x,pg,u:unitAt(c,o)});if(S.shown<40)showRes(false);else $('#smore').hidden=false}
+    else if(d.type==='fail')S.fails.push(d.c);
+    else if(d.type==='done'){
+      let t=S.res.length?`${AN(S.res.length)} نتيجة${d.capped?' (أول '+AN(LIMIT)+'؛ ضيّق البحث بكلمة أخرى أو بجزء)':''}`:'لا نتائج.';
+      if(S.fails.length)t+=` — تعذّر تحميل: ${S.fails.map(c=>c?'الجزء '+VOLW[c]:'السيرة').join('، ')}. تحقق من الاتصال وأعد البحث.`;
+      searchStatus(t);showRes(false);
+    }
+  };
+  const w=searchWorker();
+  if(w){w.onmessage=e=>onMsg(e.data);w.onerror=()=>{S.w=null;fallback()};w.postMessage({id,base:new URL('./',location.href).href,q:raw,mode:m,chunks,limit:LIMIT});}
+  else fallback();
+  async function fallback(){ // بلا عامل خلفي: البحث في الصفحة نفسها جزءًا جزءًا
+    const words=q.split(/\s+/).filter(Boolean);let total=0;
+    for(const c of chunks){if(S.id!==id)return;onMsg({id,type:'progress',c});
+      let arr;try{arr=await chunk(c)}catch(e){cache.delete(c);onMsg({id,type:'fail',c});continue}
+      const hits=[];for(let o=0;o<arr.length&&total+hits.length<LIMIT;o++){const t=norm(arr[o][0]);if(m==='phrase'?t.includes(q):words.every(x=>t.includes(x)))hits.push([c,o,arr[o][0],arr[o][1]])}
+      total+=hits.length;if(hits.length)onMsg({id,type:'hits',hits});
+      await new Promise(r=>setTimeout(r,0));if(total>=LIMIT)break}
+    onMsg({id,type:'done',capped:total>=LIMIT});
+  }
+}
+let UMAP=null;
+function unitAt(c,o){
+  if(!UMAP){UMAP=new Map();for(const e of IDX){if(!UMAP.has(e.c))UMAP.set(e.c,[]);UMAP.get(e.c).push(e)}for(const a of UMAP.values())a.sort((x,y)=>x.f-y.f)}
+  const a=UMAP.get(c)||[];let lo=0,hi=a.length-1,best=null;
+  while(lo<=hi){const mid=(lo+hi)>>1;if(a[mid].f<=o){best=a[mid];lo=mid+1}else hi=mid-1}
+  return best?best.i:null;
+}
 
 V.fav=()=>{
   M.innerHTML=`<h2 class="sec">المفضلة</h2><p class="lead">${FAV.length?'محفوظة في هذا المتصفح.':'لم تحفظ شيئًا بعد. اضغط «☆ مفضلة» تحت أي نص.'}</p><div id="box"></div>`;
@@ -453,7 +502,7 @@ function bindInstall(){const b=document.getElementById('instNow');if(b)b.onclick
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPrompt=e;$('#instB').hidden=false;if(!location.hash||location.hash==='#home')V.home()});
 addEventListener('appinstalled',()=>{deferredPrompt=null;$('#instB').hidden=true;toast('ثُبّت التطبيق')});
 $('#instB').onclick=doInstall;
-const APPV='١.٣';
+const APPV='١.٤';
 if('serviceWorker' in navigator&&location.protocol==='https:'&&!/claudeusercontent|claude\.ai/.test(location.hostname)){
   let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(reloaded)return;reloaded=true;location.reload()});

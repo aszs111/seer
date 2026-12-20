@@ -6,6 +6,12 @@ U, P = d['units'], d['paras']
 OUT = 'app/data'; os.makedirs(OUT, exist_ok=True)
 
 # unit ranges
+for u in U:
+    if u['kind']=='bio' and not u['title'] and u['first']<len(P):
+        t=P[u['first']][1]
+        t=re.sub(r'\s*\((?:ع|[دتقمسخ4،,\s]+|خ م|م، 4)\)','',t)
+        t=t.replace('*','').replace('-صلى الله عليه وسلم-','صلى الله عليه وسلم')
+        u['title']=re.sub(r'\s+',' ',t).strip(' .:')[:90]
 for i,u in enumerate(U):
     u['last'] = (U[i+1]['first'] if i+1 < len(U) else len(P))
 for u in U:
