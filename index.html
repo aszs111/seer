@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>النبلاء — سير أعلام النبلاء</title>
 <meta name="claude:search" content="تطبيق لقراءة كتاب سير أعلام النبلاء للذهبي واستخراج موضوعاته: السيرة النبوية مرتبة مع ما ورد منها في التراجم، وأخبار الزهاد والعباد، وردود الذهبي على المبتدعة، وتعليقاته بقوله قلت. فيه فهرس للتراجم والطبقات والوفيات وبحث شامل وتمرير تلقائي للقراءة.">
 <link rel="manifest" href="manifest.webmanifest">
@@ -105,7 +105,10 @@ input[type=search]{flex:1 1 220px}
 :root[data-theme=dark] .reader h3,:root[data-theme=dark] .reader h4{color:var(--gold)}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .reader h3,:root:not([data-theme=light]) .reader h4{color:var(--gold)}}
 .reader .bm{font-size:16px;color:var(--mut);margin-bottom:8px;line-height:1.5}
-.reader p{margin:0 0 .55em;text-align:justify;border-radius:6px;padding:0 4px}
+.reader{overflow-wrap:break-word;word-break:normal;max-width:100%}
+.reader p{margin:0 0 .55em;text-align:justify;border-radius:6px;padding:0 4px;overflow-wrap:break-word}
+html.big .reader p{text-align:start}
+html,body{touch-action:pan-y;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .reader p.q{background:light-dark(#f4efe0,#1f2a22);border-inline-start:3px solid var(--gold);padding:4px 10px}
 .reader p.hl{background:light-dark(#fff1c4,#4a3d14)}
 .reader p .pg{color:var(--mut);font-size:14px;margin-inline-start:6px}
@@ -406,9 +409,29 @@ const auto={on:false,sp:store.get('sp',3),acc:0,last:0,
 $('#aPlay').onclick=()=>auto.toggle();
 $('#aSlow').onclick=()=>{auto.sp=Math.max(1,auto.sp-1);store.set('sp',auto.sp);auto.show()};
 $('#aFast').onclick=()=>{auto.sp=Math.min(15,auto.sp+1);store.set('sp',auto.sp);auto.show()};
-let FS=store.get('fs',23);const setFS=()=>document.documentElement.style.setProperty('--fs',FS+'px');setFS();
-$('#fMin').onclick=()=>{FS=Math.max(16,FS-2);store.set('fs',FS);setFS()};
-$('#fMax').onclick=()=>{FS=Math.min(40,FS+2);store.set('fs',FS);setFS()};
+let FS=store.get('fs',23);
+const FMIN=16,FMAX=56;
+/* يحفظ موضع القراءة: أول فقرة ظاهرة ونسبة ما مضى منها، ثم يعيده بعد إعادة تنسيق الأسطر */
+function anchor(){const ps=document.querySelectorAll('#rd p');for(const p of ps){const r=p.getBoundingClientRect();if(r.bottom>70)return{p,f:(70-r.top)/Math.max(1,r.height)}}return null}
+function restore(a){if(!a||!a.p.isConnected)return;const r=a.p.getBoundingClientRect();scrollBy(0,r.top+a.f*r.height-70)}
+function setFS(v,save=true){v=Math.round(Math.max(FMIN,Math.min(FMAX,v))*2)/2;const a=anchor();FS=v;document.documentElement.style.setProperty('--fs',FS+'px');document.documentElement.classList.toggle('big',FS>30);restore(a);if(save){store.set('fs',FS)}}
+setFS(FS,false);
+$('#fMin').onclick=()=>{setFS(FS-2);toast('حجم الخط '+AN(FS))};
+$('#fMax').onclick=()=>{setFS(FS+2);toast('حجم الخط '+AN(FS))};
+/* التكبير بإصبعين يكبّر الخط نفسه، فيلتفّ السطر داخل الشاشة ولا يخرج عنها */
+let pinch=null;
+const dist=t=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);
+addEventListener('touchstart',e=>{if(e.touches.length===2){pinch={d:dist(e.touches),fs:FS};if(auto.on)auto.toggle()}},{passive:true});
+addEventListener('touchmove',e=>{if(pinch&&e.touches.length===2){e.preventDefault();setFS(pinch.fs*dist(e.touches)/pinch.d,false)}},{passive:false});
+addEventListener('touchend',e=>{if(pinch&&e.touches.length<2){pinch=null;store.set('fs',FS)}},{passive:true});
+/* سفاري على آيفون وآيباد */
+let gfs=FS;
+addEventListener('gesturestart',e=>{e.preventDefault();gfs=FS},{passive:false});
+addEventListener('gesturechange',e=>{e.preventDefault();setFS(gfs*e.scale,false)},{passive:false});
+addEventListener('gestureend',e=>{e.preventDefault();store.set('fs',FS)},{passive:false});
+/* الحاسوب: Ctrl مع عجلة الفأرة أو + و − */
+addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();setFS(FS*(e.deltaY<0?1.06:0.94))}},{passive:false});
+addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&(e.key==='='||e.key==='+')){e.preventDefault();setFS(FS+2)}else if((e.ctrlKey||e.metaKey)&&e.key==='-'){e.preventDefault();setFS(FS-2)}});
 $('#aTop').onclick=()=>scrollTo(0,0);
 auto.show();
 
