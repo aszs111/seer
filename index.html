@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>النبلاء — سير أعلام النبلاء</title>
+<meta name="claude:search" content="تطبيق لقراءة كتاب سير أعلام النبلاء للذهبي واستخراج موضوعاته: السيرة النبوية مرتبة مع ما ورد منها في التراجم، وأخبار الزهاد والعباد، وردود الذهبي على المبتدعة، وتعليقاته بقوله قلت. فيه فهرس للتراجم والطبقات والوفيات وبحث شامل وتمرير تلقائي للقراءة.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Markazi+Text:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbfaf6,#0d1816);--card:light-dark(#ffffff,#13221f);--ink:light-dark(#17211e,#e9ece6);--mut:light-dark(#5d6b66,#9fb0aa);--line:light-dark(#e3e0d6,#24372f);--deep:#0f3b33;--deep2:light-dark(#0f3b33,#0a2a24);--gold:light-dark(#a8761b,#d9ab4c);--soft:light-dark(#eef3ef,#1a2c28);--fs:23px}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:20px/1.6 "Markazi Text","Amiri","Traditional Arabic",serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:var(--gold)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{background:var(--deep2);color:#f3efe2;position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:8px;padding:8px 12px}
+header h1{margin:0;font-size:27px;font-weight:700;line-height:1.15;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header h1 small{display:block;font-size:15px;font-weight:400;opacity:.8}
+.hb{background:none;border:0;color:#f3efe2;min-width:44px;height:44px;border-radius:10px;font-size:22px}
+.hb:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+main{max-width:980px;margin:0 auto;padding:12px 14px 120px}
+#load{padding:40px 16px;text-align:center;color:var(--mut)}
+#load .bar{height:6px;background:var(--line);border-radius:3px;max-width:320px;margin:12px auto;overflow:hidden}
+#load .bar i{display:block;height:100%;width:0;background:var(--gold)}
+</style>
+<header>
+  <button class="hb" id="back" aria-label="رجوع" hidden>→</button>
+  <h1 id="ttl">النُّبَلاء<small>سير أعلام النبلاء للإمام الذهبي</small></h1>
+  <button class="hb" id="homeB" aria-label="الرئيسية">⌂</button>
+</header>
+<main id="main"><div id="load">يجري تحميل فهرس الكتاب…<div class="bar"><i id="lb"></i></div><span id="lt"></span></div></main>
+
+<style>
+.hero{background:var(--deep2);color:#f3efe2;margin:-12px -14px 18px;padding:26px 18px 30px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:center}
+.hero h2{font-size:44px;line-height:1.05;margin:0 0 8px}
+.hero p{margin:0;font-size:20px;opacity:.9;max-width:34em}
+.hero .stats{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:14px;font-size:18px}
+.hero .stats b{color:#e5bd62;font-size:26px}
+.seal{width:120px;height:120px}
+@media(max-width:560px){.seal{width:78px;height:78px}.hero h2{font-size:36px}}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.tile{display:block;text-align:start;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;min-height:44px}
+.tile b{display:block;font-size:25px;line-height:1.2;color:var(--ink)}
+.tile span{display:block;color:var(--mut);font-size:17px;line-height:1.4;margin-top:4px}
+.tile em{font-style:normal;color:var(--gold);font-weight:700}
+.tile.main{background:var(--soft)}
+h2.sec{font-size:32px;line-height:1.15;margin:6px 0 6px}
+p.lead{color:var(--mut);margin:0 0 14px;font-size:18px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px}
+.chip{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:4px 14px;min-height:40px;font-size:18px}
+.chip[aria-pressed=true]{background:var(--deep);color:#fff;border-color:var(--deep)}
+.chip small{opacity:.7}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+input[type=search],select{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:19px;min-height:46px}
+input[type=search]{flex:1 1 220px}
+.list{list-style:none;margin:0;padding:0}
+.list li{border-bottom:1px solid var(--line)}
+.list button.it{display:flex;gap:10px;width:100%;text-align:start;background:none;border:0;padding:10px 4px;min-height:44px;align-items:baseline}
+.it .n{color:var(--gold);font-size:16px;flex:none;min-width:3.2em}
+.it .nm{flex:1;font-size:21px;line-height:1.3}
+.it .meta{color:var(--mut);font-size:16px;flex:none}
+.grp{background:var(--soft);padding:6px 10px;margin-top:10px;font-weight:700;color:var(--deep);border-radius:8px;font-size:19px}
+:root[data-theme=dark] .grp{color:var(--gold)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .grp{color:var(--gold)}}
+.tree button{display:block;width:100%;text-align:start;background:none;border:0;border-bottom:1px solid var(--line);padding:8px 4px;min-height:44px;font-size:20px;line-height:1.35}
+.tree .l1{font-size:26px;font-weight:700;color:var(--deep)}
+.tree .l2{font-weight:700}
+.tree .l3{padding-inline-start:22px}
+.tree .l4,.tree .l5,.tree .l6{padding-inline-start:44px;font-size:18px;color:var(--mut)}
+.more{display:block;margin:14px auto;background:var(--deep);color:#fff;border:0;border-radius:10px;padding:8px 26px;min-height:44px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:10px 0}
+.card .src{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;font-size:16px;color:var(--mut);margin-bottom:4px}
+.card .src button{background:none;border:0;color:var(--gold);padding:0;font-size:17px;text-align:start;min-height:32px}
+.card .tx{font-size:var(--fs);line-height:1.75}
+.card .tx mark{background:light-dark(#f6e3a8,#5b4a1a);color:inherit}
+.tag{display:inline-block;background:var(--soft);border-radius:6px;padding:0 8px;font-size:15px;color:var(--deep)}
+.acts{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+.acts button{background:var(--soft);border:0;border-radius:8px;padding:2px 12px;min-height:38px;font-size:17px}
+.note{font-size:16px;color:var(--mut);border-inline-start:3px solid var(--gold);padding:4px 10px;margin:10px 0}
+</style>
+
+<style>
+.reader{font-size:var(--fs);line-height:1.85}
+.reader h3{font-size:calc(var(--fs) + 10px);line-height:1.25;margin:26px 0 6px;color:var(--deep)}
+.reader h3.bio{border-top:2px solid var(--gold);padding-top:14px}
+.reader h4{font-size:calc(var(--fs) + 4px);margin:18px 0 4px;color:var(--deep)}
+:root[data-theme=dark] .reader h3,:root[data-theme=dark] .reader h4{color:var(--gold)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .reader h3,:root:not([data-theme=light]) .reader h4{color:var(--gold)}}
+.reader .bm{font-size:16px;color:var(--mut);margin-bottom:8px;line-height:1.5}
+.reader p{margin:0 0 .55em;text-align:justify;border-radius:6px;padding:0 4px}
+.reader p.q{background:light-dark(#f4efe0,#1f2a22);border-inline-start:3px solid var(--gold);padding:4px 10px}
+.reader p.hl{background:light-dark(#fff1c4,#4a3d14)}
+.reader p .pg{color:var(--mut);font-size:14px;margin-inline-start:6px}
+.ay{color:light-dark(#0f5c4b,#7fd0b5)}
+.navb{display:flex;justify-content:space-between;gap:8px;margin:22px 0}
+.navb button{background:var(--soft);border:0;border-radius:10px;padding:6px 14px;min-height:44px;max-width:48%;font-size:17px;line-height:1.3}
+#dock{position:fixed;bottom:0;left:0;right:0;z-index:30;background:var(--deep2);color:#fff;display:none;justify-content:center;gap:4px;padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
+#dock.on{display:flex}
+#dock button{background:rgba(255,255,255,.1);border:0;color:#fff;border-radius:10px;min-width:44px;height:44px;font-size:19px;padding:0 10px}
+#dock span{align-self:center;font-size:15px;opacity:.8;min-width:2.6em;text-align:center}
+#toast{position:fixed;bottom:76px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:6px 16px;border-radius:10px;font-size:17px;z-index:40;display:none}
+</style>
+<div id="dock" aria-label="أدوات القراءة">
+  <button id="aPlay" aria-label="تمرير تلقائي">▶</button>
+  <button id="aSlow" aria-label="أبطأ">−</button><span id="aSp">٣</span><button id="aFast" aria-label="أسرع">+</button>
+  <button id="fMin" aria-label="تصغير الخط">ص−</button><button id="fMax" aria-label="تكبير الخط">ص+</button>
+  <button id="aTop" aria-label="إلى الأعلى">↑</button>
+</div>
+<div id="toast"></div>
+
+<script>
+{
+const $=s=>document.querySelector(s), M=$('#main');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const AN=n=>String(n).replace(/\d/g,d=>'٠١٢٣٤٥٦٧٨٩'[d]);
+const norm=s=>s.replace(/[\u064B-\u0652\u0670\u0640]/g,'').replace(/[إأآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه');
+const store={get(k,d){try{const v=localStorage.getItem('nubala.'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('nubala.'+k,JSON.stringify(v))}catch(e){}}};
+let IDX=[], BYU=new Map(), BIOS=[], SIRA=[], KHUL=[];
+const cache=new Map(), files={};
+function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',1800)}
+
+async function getJSON(name,onp){
+  if(files[name])return files[name];
+  const r=await fetch('data/'+name);
+  if(!r.body||!onp){files[name]=await r.json();return files[name]}
+  const rd=r.body.getReader();let got=0,parts=[];
+  for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;onp(got)}
+  const all=new Uint8Array(got);let o=0;for(const p of parts){all.set(p,o);o+=p.length}
+  files[name]=JSON.parse(new TextDecoder().decode(all));return files[name];
+}
+async function chunk(c){if(cache.has(c))return cache.get(c);const p=getJSON('t'+String(c).padStart(2,'0')+'.json');cache.set(c,p);return p}
+
+const VOLW=['','الأول','الثاني','الثالث','الرابع','الخامس','السادس','السابع','الثامن','التاسع','العاشر','الحادي عشر','الثاني عشر','الثالث عشر','الرابع عشر','الخامس عشر','السادس عشر','السابع عشر','الثامن عشر','التاسع عشر','العشرون','الحادي والعشرون','الثاني والعشرون','الثالث والعشرون'];
+function refTxt(u,pg){const e=BYU.get(u);if(!e)return'';if(e.k==='bio')return `ج${AN(e.v)}${pg?' ص'+AN(pg):''}`;return e.k==='sira'?'السيرة النبوية':'سير الخلفاء الراشدين'}
+function unitName(u){const e=BYU.get(u);return e?e.t:''}
+function fmt(t,hl){let s=esc(t).replace(/\{([^{}]+)\}/g,'<span class="ay">﴿$1﴾</span>');if(hl){try{const w=hl.trim();if(w){const re=new RegExp('('+[...w].map(ch=>ch.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).map(ch=>/[اأإآ]/.test(ch)?'[اأإآٱ]':ch==='ي'?'[يى]':ch==='ه'?'[هة]':ch).join('[\\u064B-\\u0652\\u0640]*')+')','g');s=s.replace(re,'<mark>$1</mark>')}}catch(e){}}return s}
+
+/* ---------- favourites */
+let FAV=store.get('fav',[]);
+function isFav(c,o){return FAV.some(f=>f.c===c&&f.o===o)}
+function togFav(it){const i=FAV.findIndex(f=>f.c===it.c&&f.o===it.o);if(i>=0){FAV.splice(i,1);toast('أزيل من المفضلة')}else{FAV.unshift({c:it.c,o:it.o,u:it.u,pg:it.pg||0,x:it.x.slice(0,600),at:Date.now()});toast('أضيف إلى المفضلة')}store.set('fav',FAV)}
+async function copyT(t){try{await navigator.clipboard.writeText(t);toast('نُسخ النص')}catch(e){toast('تعذر النسخ')}}
+function withRef(it){const e=BYU.get(it.u);return it.x+'\n\n['+(e?e.t+' — ':'')+'سير أعلام النبلاء للذهبي، '+refTxt(it.u,it.pg)+']'}
+async function shareT(t){try{if(navigator.share){await navigator.share({text:t});return}}catch(e){}copyT(t)}
+
+/* ---------- card for an extracted passage */
+function card(it,i,hl){
+  const e=BYU.get(it.u);
+  return `<div class="card" data-i="${i}"><div class="src"><button data-open="${it.u}" data-c="${it.c}" data-o="${it.o}">${esc(e?e.t:'')}</button><span>${esc(refTxt(it.u,it.pg))}</span>${(it.tg||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join(' ')}</div><div class="tx">${fmt(it.x,hl)}</div><div class="acts"><button data-act="copy">نسخ</button><button data-act="share">مشاركة</button><button data-act="fav">${isFav(it.c,it.o)?'★ في المفضلة':'☆ مفضلة'}</button><button data-open="${it.u}" data-c="${it.c}" data-o="${it.o}">في موضعه ←</button></div></div>`;
+}
+function bindCards(root,items){
+  root.onclick=ev=>{
+    const op=ev.target.closest('[data-open]');
+    if(op){go('u-'+op.dataset.open+(op.dataset.o!=null?'-'+op.dataset.o:''));return}
+    const a=ev.target.closest('[data-act]');if(!a)return;
+    const it=items[+a.closest('.card').dataset.i];
+    if(a.dataset.act==='copy')copyT(withRef(it));
+    if(a.dataset.act==='share')shareT(withRef(it));
+    if(a.dataset.act==='fav'){togFav(it);a.textContent=isFav(it.c,it.o)?'★ في المفضلة':'☆ مفضلة'}
+  };
+}
+/* paged list of cards with filter */
+function pagedCards(box,items,hl,step=40){
+  let n=0;box.innerHTML='<div class="cl"></div><button class="more" hidden>المزيد</button>';
+  const cl=box.querySelector('.cl'),mb=box.querySelector('.more');
+  const add=()=>{cl.insertAdjacentHTML('beforeend',items.slice(n,n+step).map((it,k)=>card(it,n+k,hl)).join(''));n+=step;mb.hidden=n>=items.length};
+  mb.onclick=add;bindCards(cl,items);add();
+}
+
+/* ---------- views */
+const V={};
+V.home=()=>{
+  const nb=BIOS.length,nw=BIOS.filter(b=>b.w).length;
+  M.innerHTML=`<section class="hero"><div><h2>سير أعلام النبلاء</h2><p>للإمام شمس الدين الذهبي (ت ٧٤٨هـ). اقرأ الكتاب واستخرج منه السيرة النبوية، وأخبار الزهاد، وردود الذهبي، وتعليقاته.</p>
+  <div class="stats"><span><b>${AN(nb)}</b> ترجمة</span><span><b>${AN(nw)}</b> امرأة</span><span><b>${AN(23)}</b> جزءًا</span></div></div>
+  <svg class="seal" viewBox="0 0 120 120" aria-hidden="true"><g fill="none" stroke="#e5bd62" stroke-width="2"><circle cx="60" cy="60" r="56"/><circle cx="60" cy="60" r="46" stroke-dasharray="3 5"/><path d="M60 14 L72 48 L106 60 L72 72 L60 106 L48 72 L14 60 L48 48Z"/><path d="M28 28 L92 92 M92 28 L28 92" opacity=".35"/></g><circle cx="60" cy="60" r="7" fill="#e5bd62"/></svg></section>
+  <div class="grid">
+   ${[['sira','السيرة النبوية','كاملة على ترتيب الكتاب، مع ما ورد من أحداثها أثناء التراجم','main'],
+      ['events','أحداث السيرة في التراجم','٣٢ حدثًا من المولد إلى الوفاة، وما رُوي عنها في تراجم الصحابة','main'],
+      ['zuhd','الزهاد والعباد','أخبار السلف في الزهد والبكاء وقيام الليل والورع','main'],
+      ['bida','الرد على المبتدعة','كلام الذهبي في الجهمية والمعتزلة والرافضة والخوارج وغيرهم','main'],
+      ['qult','«قلتُ»: تعليقات الذهبي','كل ما علّق به الذهبي، مبوبًا: الأحاديث، الرجال، التواريخ، الفوائد','main'],
+      ['bios','فهرس التراجم','بحث بالاسم، وتصفح بالأجزاء والطبقات',''],
+      ['khul','سير الخلفاء الراشدين','أبو بكر وعمر وعثمان وعلي والحوادث في خلافتهم',''],
+      ['women','تراجم النساء','أمهات المؤمنين والصحابيات وعالمات الأمة',''],
+      ['wafayat','الوفيات على السنين','الأعلام مرتبون بسنة الوفاة قرنًا قرنًا',''],
+      ['search','البحث الشامل','في نص الكتاب كله',''],
+      ['fav','المفضلة','النصوص التي حفظتها',''],
+      ['about','عن التطبيق','المصدر وطريقة الاستخراج والتواصل','']]
+     .map(([h,t,s,c])=>`<button class="tile ${c}" data-go="${h}"><b>${t}</b><span>${s}</span></button>`).join('')}
+  </div>`;
+  M.onclick=e=>{const b=e.target.closest('[data-go]');if(b)go(b.dataset.go)};
+};
+
+function treeView(list,title,lead,extra=''){
+  M.innerHTML=`<h2 class="sec">${title}</h2><p class="lead">${lead}</p>${extra}<div class="tree">${list.map(e=>`<button class="l${Math.min(e.lv||2,6)}" data-u="${e.i}">${esc(e.t||'…')}</button>`).join('')}</div>`;
+  M.onclick=ev=>{const b=ev.target.closest('[data-u]');if(b)go('u-'+b.dataset.u);const g=ev.target.closest('[data-go]');if(g)go(g.dataset.go)};
+}
+V.sira=()=>treeView(SIRA,'السيرة النبوية','على ترتيب الإمام الذهبي في أول الكتاب. اختر فصلًا لتقرأ منه متصلًا إلى آخر السيرة.',`<div class="row"><button class="chip" data-go="u-${SIRA[0].i}">ابدأ القراءة من أولها</button><button class="chip" data-go="events">أحداث السيرة كما وردت في التراجم ←</button></div>`);
+V.khul=()=>treeView(KHUL,'سير الخلفاء الراشدين','الخلافة الراشدة وحوادث كل سنة.');
+
+V.events=async()=>{
+  M.innerHTML='<p class="lead">جارٍ التحميل…</p>';
+  const ev=await getJSON('sira_ev.json');
+  M.innerHTML=`<h2 class="sec">أحداث السيرة في التراجم</h2><p class="lead">لكل حدث: من ذُكرت مشاركته فيه من المترجَمين، والنصوص التي وردت عنه في تراجم الصحابة والتابعين وسير الخلفاء، مرتبة على مواضعها في الكتاب.</p>
+  <ol class="list">${ev.map((e,i)=>`<li><button class="it" data-e="${i}"><span class="n">${AN(i+1)}</span><span class="nm">${esc(e.t)}</span><span class="meta">${AN(e.items.length)} نصًّا</span></button></li>`).join('')}</ol>`;
+  M.onclick=x=>{const b=x.target.closest('[data-e]');if(b)go('ev-'+b.dataset.e)};
+};
+V.ev=async(i)=>{
+  const ev=(await getJSON('sira_ev.json'))[+i];if(!ev)return go('events');
+  setTitle(ev.t);
+  M.innerHTML=`<h2 class="sec">${esc(ev.t)}</h2><p class="lead">مما ورد عن هذا الحدث أثناء التراجم.</p>
+  ${ev.pp.length?`<details><summary class="grp">ممن ذُكر في ترجمته (${AN(ev.pp.length)})</summary><div class="chips">${ev.pp.map(u=>`<button class="chip" data-go="u-${u}">${esc(unitName(u))}</button>`).join('')}</div></details>`:''}
+  <div class="chips"><button class="chip" data-ord="s">الأقرب صلة بالحدث</button><button class="chip" data-ord="b">على ترتيب الكتاب</button></div>
+  <div class="row"><input type="search" id="flt" placeholder="تصفية النصوص بكلمة…"></div><div id="box"></div>`;
+  let ord=store.get('evord','s');
+  const draw=()=>{M.querySelectorAll('[data-ord]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.ord===ord));const q=norm($('#flt').value.trim());let its=q?ev.items.filter(it=>norm(it.x).includes(q)):ev.items.slice();if(ord==='s')its=its.slice().sort((a,b)=>b.s-a.s);pagedCards($('#box'),its,$('#flt').value)};
+  M.querySelectorAll('[data-ord]').forEach(b=>b.onclick=()=>{ord=b.dataset.ord;store.set('evord',ord);draw()});
+  $('#flt').oninput=draw;draw();
+  M.querySelector('details').onclick=x=>{const g=x.target.closest('[data-go]');if(g)go(g.dataset.go)};
+};
+
+V.zuhd=async()=>{
+  M.innerHTML='<p class="lead">جارٍ التحميل…</p>';
+  const z=await getJSON('zuhd.json');
+  let mode=store.get('zmode','items');
+  M.innerHTML=`<h2 class="sec">الزهاد والعباد</h2><p class="lead">أخبار السلف الصالح في الزهد والعبادة والبكاء والورع وقيام الليل، مستخرجة من التراجم على ترتيب الكتاب.</p>
+  <div class="chips"><button class="chip" data-m="items">الأخبار (${AN(z.items.length)})</button><button class="chip" data-m="bios">أعلامهم (${AN(z.bios.length)})</button></div>
+  <div class="row"><input type="search" id="flt" placeholder="ابحث في الأخبار أو الأسماء…"></div><div id="box"></div>`;
+  const draw=()=>{
+    M.querySelectorAll('[data-m]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===mode));
+    const q=norm($('#flt').value.trim());
+    if(mode==='items'){pagedCards($('#box'),q?z.items.filter(it=>norm(it.x+' '+unitName(it.u)).includes(q)):z.items,$('#flt').value)}
+    else{const bs=z.bios.map(u=>BYU.get(u)).filter(e=>e&&(!q||norm(e.t).includes(q)));bioList($('#box'),bs)}
+  };
+  M.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{mode=b.dataset.m;store.set('zmode',mode);draw()});
+  $('#flt').oninput=draw;draw();
+};
+
+const SECTS=['الجهمية والتجهم','المعتزلة والقدرية','الرافضة والتشيع','الخوارج والحرورية','المرجئة والإرجاء','الكلام والمتكلمون','الفلسفة والمنطق','الباطنية والقرامطة','الحلول والاتحاد وغلاة الصوفية','خلق القرآن والمحنة','البدعة عموما'];
+V.bida=async()=>{
+  M.innerHTML='<p class="lead">جارٍ التحميل…</p>';
+  const b=await getJSON('bida.json');
+  let tier=store.get('btier','q'),sect='';
+  M.innerHTML=`<h2 class="sec">الرد على المبتدعة</h2><p class="lead">اختر بين تعليقات الذهبي نفسه بقوله «قلت»، وسائر النصوص والأخبار التي أوردها في الفرق والبدع وأهلها.</p>
+  <div class="chips"><button class="chip" data-t="q">تعليقات الذهبي (${AN(b.q.length)})</button><button class="chip" data-t="o">نصوص وأخبار أخرى (${AN(b.o.length)})</button></div>
+  <div class="chips" id="sc"></div><div class="row"><input type="search" id="flt" placeholder="تصفية بكلمة…"></div><div id="note"></div><div id="box"></div>`;
+  const draw=()=>{
+    M.querySelectorAll('[data-t]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.t===tier));
+    const src=b[tier];
+    $('#sc').innerHTML=[['','الكل',src.length],...SECTS.map(s=>[s,s,src.filter(it=>it.tg.includes(s)).length])].filter(x=>x[2]).map(([k,t,n])=>`<button class="chip" data-s="${esc(k)}" aria-pressed="${k===sect}">${t} <small>${AN(n)}</small></button>`).join('');
+    $('#note').innerHTML=tier==='o'?'<p class="note">في هذا القسم كلام الذهبي وكلام غيره ممن نقل عنهم (كالأئمة والمؤرخين)، فانظر في السياق قبل نسبة القول.</p>':'';
+    const q=norm($('#flt').value.trim());
+    pagedCards($('#box'),src.filter(it=>(!sect||it.tg.includes(sect))&&(!q||norm(it.x).includes(q))),$('#flt').value);
+  };
+  M.querySelectorAll('[data-t]').forEach(x=>x.onclick=()=>{tier=x.dataset.t;sect='';store.set('btier',tier);draw()});
+  $('#sc').onclick=e=>{const s=e.target.closest('[data-s]');if(s){sect=s.dataset.s;draw()}};
+  $('#flt').oninput=draw;draw();
+};
+
+const QC=[['','الكل'],['hadith','على الأحاديث والأسانيد'],['rijal','في الرجال جرحًا وتعديلًا'],['tarikh','في التواريخ والوفيات'],['bida','في العقيدة والبدع'],['fawaid','فوائد ومواعظ'],['other','متفرقات']];
+V.qult=async()=>{
+  M.innerHTML='<p class="lead">جارٍ التحميل…</p>';
+  const q=await getJSON('qult.json');let ct='';
+  M.innerHTML=`<h2 class="sec">«قلتُ»: تعليقات الإمام الذهبي</h2><p class="lead">كل فقرة افتتحها الذهبي بقوله «قلت»، مع استبعاد ما كان حوارًا يرويه غيره. التبويب آلي تقريبي.</p>
+  <div class="chips" id="qc"></div><div class="row"><input type="search" id="flt" placeholder="ابحث في التعليقات…"></div><div id="box"></div>`;
+  const draw=()=>{
+    $('#qc').innerHTML=QC.map(([k,t])=>`<button class="chip" data-c="${k}" aria-pressed="${k===ct}">${t} <small>${AN(k?q.filter(x=>x.ct===k).length:q.length)}</small></button>`).join('');
+    const s=norm($('#flt').value.trim());
+    pagedCards($('#box'),q.filter(x=>(!ct||x.ct===ct)&&(!s||norm(x.x).includes(s))),$('#flt').value);
+  };
+  $('#qc').onclick=e=>{const b=e.target.closest('[data-c]');if(b){ct=b.dataset.c;draw()}};
+  $('#flt').oninput=draw;draw();
+};
+
+function bioList(box,bs,step=120){
+  let n=0;box.innerHTML='<ul class="list"></ul><button class="more" hidden>المزيد</button>';
+  const ul=box.querySelector('ul'),mb=box.querySelector('.more');let lastG=null;
+  const add=()=>{let h='';for(const e of bs.slice(n,n+step)){if(e.g!==lastG&&e.g){h+=`<li class="grp">${esc(e.g)} — الجزء ${VOLW[e.v]}</li>`;}lastG=e.g;h+=`<li><button class="it" data-u="${e.i}"><span class="n">${AN(e.v)}/${AN(e.n)}</span><span class="nm">${esc(e.t)}</span><span class="meta">${e.d?'ت '+AN(e.d)+'هـ':''}</span></button></li>`}ul.insertAdjacentHTML('beforeend',h);n+=step;mb.hidden=n>=bs.length};
+  mb.onclick=add;ul.onclick=ev=>{const b=ev.target.closest('[data-u]');if(b)go('u-'+b.dataset.u)};add();
+  if(!bs.length)box.innerHTML='<p class="lead">لا نتائج.</p>';
+}
+V.bios=(women)=>{
+  const st=store.get('bf',{v:'',q:''});
+  M.innerHTML=`<h2 class="sec">${women?'تراجم النساء':'فهرس التراجم'}</h2><p class="lead">الرقم: الجزء/رقم الترجمة في طبعة الرسالة.</p>
+  <div class="row"><input type="search" id="flt" placeholder="ابحث بالاسم أو الكنية أو النسبة…" value="${esc(st.q)}"><select id="vol" aria-label="الجزء"><option value="">كل الأجزاء</option>${VOLW.slice(1).map((w,i)=>`<option value="${i+1}" ${st.v==i+1?'selected':''}>الجزء ${w}</option>`).join('')}</select></div><div id="box"></div>`;
+  const draw=()=>{const q=norm($('#flt').value.trim()),v=$('#vol').value;store.set('bf',{v,q:$('#flt').value});
+    bioList($('#box'),BIOS.filter(e=>(!women||e.w)&&(!v||e.v==v)&&(!q||e.nt.includes(q))))};
+  $('#flt').oninput=draw;$('#vol').onchange=draw;draw();
+};
+V.women=()=>V.bios(true);
+
+V.wafayat=()=>{
+  let c=store.get('cent',1);
+  M.innerHTML=`<h2 class="sec">الوفيات على السنين</h2><p class="lead">سنة الوفاة مستخرجة آليًّا من نص الترجمة (${AN(BIOS.filter(b=>b.d).length)} ترجمة)، فراجع الترجمة عند الحاجة.</p><div class="chips" id="cc"></div><div id="box"></div>`;
+  const draw=()=>{
+    $('#cc').innerHTML=[1,2,3,4,5,6,7,8].map(k=>`<button class="chip" data-c="${k}" aria-pressed="${k==c}">القرن ${['','الأول','الثاني','الثالث','الرابع','الخامس','السادس','السابع','الثامن'][k]}</button>`).join('');
+    const lo=(c-1)*100+1,hi=c*100;const bs=BIOS.filter(b=>b.d>=lo&&b.d<=hi).sort((a,b)=>a.d-b.d||a.i-b.i);
+    let h='',y=0;for(const e of bs){if(e.d!==y){y=e.d;h+=`<li class="grp">سنة ${AN(y)}هـ</li>`}h+=`<li><button class="it" data-u="${e.i}"><span class="nm">${esc(e.t)}</span><span class="meta">ج${AN(e.v)}</span></button></li>`}
+    $('#box').innerHTML=`<ul class="list">${h}</ul>`;
+  };
+  $('#cc').onclick=e=>{const b=e.target.closest('[data-c]');if(b){c=+b.dataset.c;store.set('cent',c);draw()}};
+  $('#box').onclick=ev=>{const b=ev.target.closest('[data-u]');if(b)go('u-'+b.dataset.u)};
+  draw();
+};
+
+V.search=()=>{
+  M.innerHTML=`<h2 class="sec">البحث الشامل</h2><p class="lead">يبحث في نص الكتاب كله دون اعتبار للتشكيل والهمزات. أول بحث يحمّل الأجزاء (نحو ٢٣ م.ب).</p>
+  <form id="sf" class="row"><input type="search" id="sq" placeholder="اكتب كلمة أو عبارة…"><select id="ss" aria-label="النطاق"><option value="all">الكتاب كله</option><option value="0">السيرة والخلفاء</option><option value="b">التراجم</option></select><button class="more" style="margin:0">ابحث</button></form><p class="lead" id="sp"></p><div id="box"></div>`;
+  $('#sf').onsubmit=async e=>{e.preventDefault();
+    const raw=$('#sq').value.trim(),q=norm(raw);if(q.length<2)return;
+    const sc=$('#ss').value,cs=sc==='0'?[0]:sc==='b'?[...Array(23)].map((_,i)=>i+1):[...Array(24)].map((_,i)=>i);
+    const res=[];$('#box').innerHTML='';
+    for(const c of cs){$('#sp').textContent=`يبحث في ${c?'الجزء '+VOLW[c]:'السيرة والخلفاء'}… وجد ${AN(res.length)}`;
+      const arr=await chunk(c);
+      if(!arr.n)arr.n=arr.map(p=>norm(p[0]));
+      arr.n.forEach((t,o)=>{if(t.includes(q)&&res.length<1500)res.push({c,o,x:arr[o][0],pg:arr[o][1],u:unitAt(c,o)})});
+      if(res.length>=1500)break;}
+    $('#sp').textContent=`${AN(res.length)} نتيجة${res.length>=1500?' (أول ١٥٠٠)':''}`;
+    pagedCards($('#box'),res,raw);
+  };
+};
+function unitAt(c,o){let best=null;for(const e of IDX){if(e.c===c&&e.f<=o&&o<e.l)return e.i}return best}
+
+V.fav=()=>{
+  M.innerHTML=`<h2 class="sec">المفضلة</h2><p class="lead">${FAV.length?'محفوظة في هذا المتصفح.':'لم تحفظ شيئًا بعد. اضغط «☆ مفضلة» تحت أي نص.'}</p><div id="box"></div>`;
+  pagedCards($('#box'),FAV);
+};
+V.about=()=>{
+  M.innerHTML=`<h2 class="sec">عن التطبيق</h2><div class="reader" style="font-size:21px">
+  <p><b>النُّبَلاء</b> تطبيق لقراءة كتاب «سير أعلام النبلاء» للإمام شمس الدين محمد بن أحمد الذهبي (ت ٧٤٨هـ)، واستخراج موضوعاته الكبرى منه.</p>
+  <p><b>النص:</b> طبعة مؤسسة الرسالة، الثالثة ١٤٠٥هـ، بتحقيق مجموعة من المحققين بإشراف الشيخ شعيب الأرناؤوط، عن نسخة المكتبة الشاملة (رقم ١٠٩٠٦) كما نشرها مشروع OpenITI. أرقام الأجزاء والصفحات في التراجم هي أرقام هذه الطبعة، وأما قسما السيرة النبوية والخلفاء فلا أرقام صفحات لهما في النسخة الرقمية. حُذفت الحواشي وأرقامها.</p>
+  <p><b>طريقة الاستخراج:</b> الأقسام الموضوعية (أحداث السيرة في التراجم، الزهاد والعباد، الرد على المبتدعة، تبويب «قلت»، سنوات الوفاة) مستخرجة آليًّا بقوائم ألفاظ مدروسة، فقد يفوتها نص أو يدخلها ما ليس منها. والأصل عند الاعتماد الرجوع إلى الموضع في الكتاب بزر «في موضعه».</p>
+  <p><b>للمراسلة والاستدراكات والاقتراحات:</b> <a href="mailto:Muslm111@gmail.com">Muslm111@gmail.com</a> (Muslm111@gmail.com)</p></div>`;
+};
+
+/* ---------- reader */
+let SEQ=[];  // ordered list of units for continuous reading
+async function renderUnit(e){
+  const arr=await chunk(e.c);let h='';
+  if(e.k==='bio'){
+    h+=`<h3 class="bio" id="h${e.i}">${AN(e.n)} - ${esc(e.t)}</h3><div class="bm">الجزء ${VOLW[e.v]}${e.p?'، ص '+AN(e.p):''} — ${esc(e.g||'')}${e.d?' — الوفاة: '+AN(e.d)+'هـ (تقريبًا)':''}${e.w?' — من النساء':''}</div>`;
+  }else{
+    h+=(e.lv<=2?`<h3 id="h${e.i}">`:`<h4 id="h${e.i}">`)+esc(e.t)+(e.lv<=2?'</h3>':'</h4>');
+  }
+  let lastPg=-1;
+  for(let o=e.f;o<e.l;o++){const [t,pg]=arr[o];const q=/^قلت\b/.test(t);
+    h+=`<p id="p${e.c}-${o}" data-c="${e.c}" data-o="${o}" data-u="${e.i}" data-pg="${pg}"${q?' class="q"':''}>${fmt(t)}${pg&&pg!==lastPg&&e.k==='bio'?`<span class="pg">[ص${AN(pg)}]</span>`:''}</p>`;lastPg=pg}
+  return h;
+}
+let rd={lo:0,hi:0,busy:false};
+async function openReader(u,o){
+  const e=BYU.get(+u);if(!e)return go('home');
+  SEQ=e.k==='bio'?BIOS:e.k==='sira'?SIRA:KHUL;
+  const pos=SEQ.indexOf(e);rd={lo:pos,hi:pos,busy:false};
+  setTitle(e.k==='bio'?e.t:(e.k==='sira'?'السيرة النبوية':'سير الخلفاء الراشدين'));
+  M.innerHTML=`<div class="navb"><button id="prevU">${pos>0?'→ '+esc(SEQ[pos-1].t.slice(0,40)):''}</button><button id="favU">☆ حفظ الترجمة</button></div><article class="reader" id="rd">${await renderUnit(e)}</article><div class="navb"><span></span><button id="nextU">${pos<SEQ.length-1?esc(SEQ[pos+1].t.slice(0,40))+' ←':''}</button></div>`;
+  $('#prevU').hidden=pos<=0;
+  $('#prevU').onclick=()=>go('u-'+SEQ[pos-1].i);
+  $('#nextU').onclick=()=>appendNext();
+  $('#favU').onclick=async()=>{const arr=await chunk(e.c);togFav({c:e.c,o:e.f,u:e.i,pg:e.p||0,x:arr[e.f]?arr[e.f][0]:e.t})};
+  $('#dock').classList.add('on');
+  if(o!=null){const p=document.getElementById(`p${e.c}-${o}`);if(p){p.classList.add('hl');p.scrollIntoView({block:'center'})}}else window.scrollTo(0,0);
+  $('#rd').onclick=paraTap;
+}
+async function appendNext(){
+  if(rd.busy||rd.hi>=SEQ.length-1)return;rd.busy=true;rd.hi++;
+  $('#rd').insertAdjacentHTML('beforeend',await renderUnit(SEQ[rd.hi]));
+  const nb=$('#nextU');if(nb)nb.textContent=rd.hi<SEQ.length-1?SEQ[rd.hi+1].t.slice(0,40)+' ←':'';rd.busy=false;
+}
+addEventListener('scroll',()=>{if($('#rd')&&innerHeight+scrollY>document.body.scrollHeight-900)appendNext()},{passive:true});
+function paraTap(ev){
+  if(auto.on){auto.toggle();return}
+  const p=ev.target.closest('p[data-o]');if(!p||ev.target.closest('.acts'))return;
+  const nx=p.nextElementSibling;if(nx&&nx.classList.contains('acts')){nx.remove();return}
+  document.querySelectorAll('#rd .acts').forEach(a=>a.remove());
+  const it={c:+p.dataset.c,o:+p.dataset.o,u:+p.dataset.u,pg:+p.dataset.pg,x:p.firstChild?p.textContent.replace(/\[ص[٠-٩]+\]$/,''):''};
+  p.insertAdjacentHTML('afterend',`<div class="acts"><button data-a="copy">نسخ</button><button data-a="share">مشاركة</button><button data-a="fav">${isFav(it.c,it.o)?'★ في المفضلة':'☆ مفضلة'}</button></div>`);
+  p.nextElementSibling.onclick=e=>{const a=e.target.dataset.a;if(a==='copy')copyT(withRef(it));if(a==='share')shareT(withRef(it));if(a==='fav'){togFav(it);e.target.textContent=isFav(it.c,it.o)?'★ في المفضلة':'☆ مفضلة'}};
+}
+
+/* auto scroll + font */
+const auto={on:false,sp:store.get('sp',3),acc:0,last:0,
+  toggle(){this.on=!this.on;$('#aPlay').textContent=this.on?'❚❚':'▶';if(this.on){this.last=performance.now();requestAnimationFrame(t=>this.step(t))}toast(this.on?'تمرير تلقائي — المس النص للإيقاف':'توقف التمرير')},
+  step(t){if(!this.on)return;const dt=t-this.last;this.last=t;this.acc+=dt*this.sp*0.012;if(this.acc>=1){const n=Math.floor(this.acc);this.acc-=n;scrollBy(0,n)}requestAnimationFrame(x=>this.step(x))},
+  show(){$('#aSp').textContent=AN(this.sp)}};
+$('#aPlay').onclick=()=>auto.toggle();
+$('#aSlow').onclick=()=>{auto.sp=Math.max(1,auto.sp-1);store.set('sp',auto.sp);auto.show()};
+$('#aFast').onclick=()=>{auto.sp=Math.min(15,auto.sp+1);store.set('sp',auto.sp);auto.show()};
+let FS=store.get('fs',23);const setFS=()=>document.documentElement.style.setProperty('--fs',FS+'px');setFS();
+$('#fMin').onclick=()=>{FS=Math.max(16,FS-2);store.set('fs',FS);setFS()};
+$('#fMax').onclick=()=>{FS=Math.min(40,FS+2);store.set('fs',FS);setFS()};
+$('#aTop').onclick=()=>scrollTo(0,0);
+auto.show();
+
+/* ---------- routing */
+function setTitle(t){$('#ttl').innerHTML=esc(t)+'<small>سير أعلام النبلاء</small>'}
+const TT={home:'',sira:'السيرة النبوية',events:'أحداث السيرة',zuhd:'الزهاد والعباد',bida:'الرد على المبتدعة',qult:'تعليقات الذهبي',bios:'فهرس التراجم',women:'تراجم النساء',khul:'الخلفاء الراشدون',wafayat:'الوفيات',search:'البحث الشامل',fav:'المفضلة',about:'عن التطبيق'};
+function go(h){if(location.hash.slice(1)===h)route();else location.hash=h}
+async function route(){
+  if(auto.on)auto.toggle();
+  const h=location.hash.slice(1)||'home';
+  $('#dock').classList.remove('on');$('#back').hidden=h==='home';
+  M.onclick=null;
+  let m;
+  if((m=h.match(/^u-(\d+)(?:-(\d+))?$/)))return openReader(m[1],m[2]!=null?+m[2]:null);
+  if((m=h.match(/^ev-(\d+)$/)))return V.ev(m[1]);
+  const v=V[h]?h:'home';
+  if(TT[v])setTitle(TT[v]);else $('#ttl').innerHTML='النُّبَلاء<small>سير أعلام النبلاء للإمام الذهبي</small>';
+  scrollTo(0,0);V[v]();
+}
+$('#back').onclick=()=>history.length>1?history.back():go('home');
+$('#homeB').onclick=()=>go('home');
+addEventListener('hashchange',route);
+
+(async()=>{
+  try{
+    const d=await getJSON('index.json',n=>{$('#lb').style.width=Math.min(100,n/12000)+'%';$('#lt').textContent=AN((n/1048576).toFixed(1))+' م.ب'});
+    IDX=d.index;for(const e of IDX){BYU.set(e.i,e);if(e.k==='bio'){e.nt=norm(e.t);BIOS.push(e)}else if(e.k==='sira')SIRA.push(e);else if(e.k==='khul')KHUL.push(e)}
+    route();
+  }catch(err){M.innerHTML='<p class="lead">تعذر تحميل بيانات الكتاب. أعد تحميل الصفحة.</p>'}
+})();
+}
+</script>
+</body>
+</html>
