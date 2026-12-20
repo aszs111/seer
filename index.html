@@ -95,6 +95,9 @@ input[type=search]{flex:1 1 220px}
 .acts{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
 .acts button{background:var(--soft);border:0;border-radius:8px;padding:2px 12px;min-height:38px;font-size:max(17px,calc(var(--fs) * .72))}
 .inst{margin-top:16px;background:var(--soft);border-radius:14px;padding:12px 16px}.inst b{font-size:max(22px,calc(var(--fs) * 0.957))}.inst p{margin:4px 0;color:var(--mut);font-size:max(17px,calc(var(--fs) * 0.739))}.inst button{background:var(--deep);color:#fff;border:0;border-radius:10px;padding:6px 22px;min-height:44px;margin-top:6px}
+.stabs{display:flex;gap:6px;margin:0 0 10px;border-bottom:2px solid var(--line)}.stabs button{flex:1;background:none;border:0;border-bottom:3px solid transparent;margin-bottom:-2px;padding:8px 6px;min-height:44px;font-weight:700;color:var(--mut)}.stabs button[aria-current=page]{color:var(--deep);border-color:var(--gold)}
+.tterms{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}.tterms span{background:var(--soft);border-radius:999px;padding:2px 6px 2px 12px;display:inline-flex;align-items:center;gap:4px}.tterms button{background:none;border:0;min-width:32px;min-height:32px;color:var(--mut)}
+textarea{width:100%;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font:inherit;color:inherit;min-height:3.4em}
 .note{font-size:max(16px,calc(var(--fs) * 0.696));color:var(--mut);border-inline-start:3px solid var(--gold);padding:4px 10px;margin:10px 0}
 </style>
 
@@ -156,7 +159,7 @@ async function chunk(c){if(cache.has(c))return cache.get(c);const name='t'+Strin
 const VOLW=['','الأول','الثاني','الثالث','الرابع','الخامس','السادس','السابع','الثامن','التاسع','العاشر','الحادي عشر','الثاني عشر','الثالث عشر','الرابع عشر','الخامس عشر','السادس عشر','السابع عشر','الثامن عشر','التاسع عشر','العشرون','الحادي والعشرون','الثاني والعشرون','الثالث والعشرون'];
 function refTxt(u,pg){const e=BYU.get(u);if(!e)return'';if(e.k==='bio')return `ج${AN(e.v)}${pg?' ص'+AN(pg):''}`;return e.k==='sira'?'السيرة النبوية':'سير الخلفاء الراشدين'}
 function unitName(u){const e=BYU.get(u);return e?e.t:''}
-function fmt(t,hl){let s=esc(t).replace(/\{([^{}]+)\}/g,'<span class="ay">﴿$1﴾</span>');if(hl){try{const ws=hl.trim().split(/\s+/).filter(x=>x.length>1);if(ws.length){const pat=w=>[...norm(w)].map(ch=>ch.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).map(ch=>ch==='ا'?'[اأإآٱ]':ch==='ي'?'[يى]':ch==='ه'?'[هة]':ch).join('[\\u064B-\\u0652\\u0640]*');const re=new RegExp('('+ws.map(pat).join('|')+')','g');s=s.replace(re,'<mark>$1</mark>')}}catch(e){}}return s}
+function fmt(t,hl){let s=esc(t).replace(/\{([^{}]+)\}/g,'<span class="ay">﴿$1﴾</span>');if(hl){try{const ws=(Array.isArray(hl)?hl:hl.trim().split(/\s+/)).map(x=>x.trim()).filter(x=>x.length>1).sort((a,b)=>b.length-a.length);if(ws.length){const pat=w=>[...norm(w)].map(ch=>ch.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).map(ch=>ch==='ا'?'[اأإآٱ]':ch==='ي'?'[يى]':ch==='ه'?'[هة]':ch).join('[\\u064B-\\u0652\\u0640]*');const re=new RegExp('('+ws.map(pat).join('|')+')','g');s=s.replace(re,'<mark>$1</mark>')}}catch(e){}}return s}
 
 /* ---------- favourites */
 let FAV=store.get('fav',[]);
@@ -167,12 +170,20 @@ function withRef(it){const e=BYU.get(it.u);return it.x+'\n\n['+(e?e.t+' — ':''
 async function shareT(t){try{if(navigator.share){await navigator.share({text:t});return}}catch(e){}copyT(t)}
 
 /* ---------- card for an extracted passage */
-function card(it,i,hl){
-  const e=BYU.get(it.u);
-  return `<div class="card" data-i="${i}"><div class="src"><button data-open="${it.u}" data-c="${it.c}" data-o="${it.o}">${esc(e?e.t:'')}</button><span>${esc(refTxt(it.u,it.pg))}</span>${(it.tg||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join(' ')}</div><div class="tx">${fmt(it.x,hl)}</div><div class="acts"><button data-act="copy">نسخ</button><button data-act="share">مشاركة</button><button data-act="fav">${isFav(it.c,it.o)?'★ في المفضلة':'☆ مفضلة'}</button><button data-open="${it.u}" data-c="${it.c}" data-o="${it.o}">في موضعه ←</button></div></div>`;
+function excerpt(x,hl){
+  if(x.length<=700)return null;
+  const n=norm(x),ws=(Array.isArray(hl)?hl:[hl]).map(w=>norm(w)).filter(w=>w.length>1);
+  let p=-1;for(const w of ws){const k=n.indexOf(w);if(k>=0&&(p<0||k<p))p=k}
+  if(p<0)p=0;const a=Math.max(0,p-250),b=Math.min(x.length,a+650);
+  return (a>0?'… ':'')+x.slice(a,b)+(b<x.length?' …':'');
+}
+function card(it,i,hl,trim){
+  const e=BYU.get(it.u);const ex=trim?excerpt(it.x,hl):null;
+  return `<div class="card" data-i="${i}"><div class="src"><button data-open="${it.u}" data-c="${it.c}" data-o="${it.o}">${esc(e?e.t:'')}</button><span>${esc(refTxt(it.u,it.pg))}</span>${(it.tg||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join(' ')}</div><div class="tx">${fmt(ex||it.x,hl)}</div>${ex?`<button class="chip" data-full>عرض الفقرة كاملة</button>`:''}<div class="acts"><button data-act="copy">نسخ</button><button data-act="share">مشاركة</button><button data-act="fav">${isFav(it.c,it.o)?'★ في المفضلة':'☆ مفضلة'}</button><button data-open="${it.u}" data-c="${it.c}" data-o="${it.o}">في موضعه ←</button></div></div>`;
 }
 function bindCards(root,items){
   root.onclick=ev=>{
+    const fb=ev.target.closest('[data-full]');if(fb){const cd=fb.closest('.card'),it=items[+cd.dataset.i];cd.querySelector('.tx').innerHTML=fmt(it.x,T.cur?T.cur.terms:'');fb.remove();return}
     const op=ev.target.closest('[data-open]');
     if(op){go('u-'+op.dataset.open+(op.dataset.o!=null?'-'+op.dataset.o:''));return}
     const a=ev.target.closest('[data-act]');if(!a)return;
@@ -208,6 +219,7 @@ V.home=()=>{
       ['women','تراجم النساء','أمهات المؤمنين والصحابيات وعالمات الأمة',''],
       ['wafayat','الوفيات على السنين','الأعلام مرتبون بسنة الوفاة قرنًا قرنًا',''],
       ['search','البحث الشامل','في نص الكتاب كله',''],
+      ['topics','موضوعات مقترحة','اقترح موضوعًا أو بابًا فيُجمع لك من الكتاب كله',''],
       ['fav','المفضلة','النصوص التي حفظتها',''],
       ['about','عن التطبيق','المصدر وطريقة الاستخراج والتواصل','']]
      .map(([h,t,s,c])=>`<button class="tile ${c}" data-go="${h}"><b>${t}</b><span>${s}</span></button>`).join('')}
@@ -330,7 +342,7 @@ V.wafayat=()=>{
 
 V.search=()=>{
   const st=store.get('srch',{m:'all',s:'all'});
-  M.innerHTML=`<h2 class="sec">البحث الشامل</h2><p class="lead">في نص الكتاب كله، دون اعتبار للتشكيل والهمزات والتاء المربوطة. تظهر النتائج أولًا بأول، وأول بحث يحمّل الأجزاء (نحو ٢٣ م.ب) ثم تُحفظ.</p>
+  M.innerHTML=`${stabs('search')}<h2 class="sec">البحث الشامل</h2><p class="lead">في نص الكتاب كله، دون اعتبار للتشكيل والهمزات والتاء المربوطة. تظهر النتائج أولًا بأول، وأول بحث يحمّل الأجزاء (نحو ٢٣ م.ب) ثم تُحفظ.</p>
   <form id="sf"><div class="row"><input type="search" id="sq" placeholder="اكتب كلمة أو أكثر…" enterkeyhint="search"><button class="more" style="margin:0" id="sgo">ابحث</button></div>
   <div class="row"><select id="sm" aria-label="طريقة البحث"><option value="all">كل الكلمات (في أي ترتيب)</option><option value="phrase">العبارة كما هي</option></select>
   <select id="ss" aria-label="النطاق"><option value="all">الكتاب كله</option><option value="0">السيرة والخلفاء</option><option value="b">التراجم</option>${VOLW.slice(1).map((w,i)=>`<option value="${i+1}">الجزء ${w}</option>`).join('')}</select></div></form>
@@ -386,6 +398,115 @@ async function runSearch(){
     onMsg({id,type:'done',capped:total>=LIMIT});
   }
 }
+
+/* ---------- موضوعات مقترحة */
+function stabs(cur){return `<nav class="stabs"><button data-go="search" ${cur==='search'?'aria-current="page"':''}>البحث الشامل</button><button data-go="topics" ${cur==='topics'?'aria-current="page"':''}>موضوعات مقترحة</button></nav>`}
+document.addEventListener('click',e=>{const b=e.target.closest('.stabs [data-go]');if(b){e.stopPropagation();go(b.dataset.go)}},true);
+const TOPICS=[
+ ['طلب العلم والرحلة فيه',['رحل في طلب','الرحلة في طلب','رحلته','ارتحل','طلب العلم','طلب الحديث','رحل إلى','سمع بمصر','سمع بالشام','سمع ببغداد','سمع بمكة','سمع بأصبهان','سمع بنيسابور'],1],
+ ['الحفظ وقوة الذاكرة',['يحفظ','الحفظ','حافظا','أحفظ','من حفظه','آية في الحفظ','ألف ألف حديث','مائة ألف حديث','سيال الذهن','الذكاء','ذكيا','لا ينسى'],2],
+ ['التصنيف والكتب والخط',['صنف','التصانيف','تصانيف','مصنفات','ألف كتاب','كتبه','دفن كتبه','أحرق كتبه','غسل كتبه','وراق','الوراقة','بخطه','نسخ'],2],
+ ['الكرم والجود والسخاء',['الكرم','كريما','جوادا','الجود','سخيا','السخاء','أنفق','وهب له','أعطاه','ألف دينار','آلاف درهم','يطعم الطعام','أطعم'],2],
+ ['الحلم والعفو وكظم الغيظ',['الحلم','حليما','عفا عنه','العفو','كظم','الغيظ','صفح','لم يغضب','لا يغضب'],1],
+ ['التواضع وذم الكبر',['التواضع','متواضعا','تواضع','الكبر','يتكبر','العجب'],1],
+ ['المحن والابتلاء والصبر',['المحنة','امتحن','حبس','سجن','ضرب بالسياط','جلد','قيد','الصبر','صبر على','ابتلي'],2],
+ ['العلماء والسلاطين والولاة',['السلطان','دخل على الخليفة','دخل على الأمير','الولاة','جوائز','جائزة','قبول جوائز','لا يأتي السلطان','باب السلطان','عرض عليه القضاء','أبى أن يلي','امتنع من القضاء'],2],
+ ['القضاء والقضاة',['ولي القضاء','القاضي','قاضي القضاة','القضاء','حكم بين','عزل عن القضاء'],2],
+ ['الأمر بالمعروف والنهي عن المنكر',['الأمر بالمعروف','بالمعروف','النهي عن المنكر','أنكر عليه','قوالا بالحق','لومة لائم','أمارا بالمعروف'],1],
+ ['الجهاد والرباط والشجاعة',['الجهاد','غزا','الغزو','الرباط','رابط','الثغر','الثغور','الشجاعة','شجاعا','بطلا','فارسا'],2],
+ ['الكرامات وإجابة الدعاء',['كرامة','كرامات','مجاب الدعوة','مستجاب الدعوة','مجاب الدعاء','دعا عليه','فاستجيب','دعوته مستجابة'],1],
+ ['الرؤى والمنامات',['في المنام','في النوم','رؤيا','في منامه','ما فعل الله بك','رأيته في النوم','رأيت النبي'],1],
+ ['أحوالهم عند الموت وآخر كلماتهم',['عند الموت','حضرته الوفاة','احتضر','عند موته','مرض موته','لما حضرته','آخر ما تكلم','وهو يجود بنفسه','الاحتضار'],1],
+ ['الوصايا والمواعظ',['أوصني','أوصى','وصيته','عظني','موعظة','يعظ','وعظه'],1],
+ ['بر الوالدين',['بر أمه','برا بأمه','بارا بأمه','بارا بوالديه','بر الوالدين','بر والدته','بر أبيه','برا بوالديه'],1],
+ ['الشعر والأدب',['أنشد','أنشدنا','أنشدني','شاعر','الشعر','قصيدة','ديوان','أديبا'],2],
+ ['التجارة والكسب والصناعات',['التجارة','تاجرا','يتجر','بزازا','الكسب','كسب يده','من كسبه','يبيع','حانوت','صنعته'],2],
+ ['الطب والأطباء',['الطب','طبيبا','طبيب','الأطباء','داوى','العلاج','الدواء'],2],
+ ['الفتن والحروب بين المسلمين',['الفتنة','الفتن','وقعة الجمل','صفين','وقعة الحرة','يوم الحرة','دير الجماجم','اعتزل الفتنة'],1],
+ ['التوبة والرجوع إلى الله',['التوبة','تاب','تائبا','أقلع','رجع عن','الرجاء'],2],
+ ['اتباع السنة ولزومها',['اتباع السنة','متبعا','صاحب سنة','لزوم السنة','متبعا للسنة','الاتباع','الأثر','أهل الحديث'],2],
+ ['علو الإسناد وأخبار الرواية',['علو الإسناد','عالي الإسناد','العالي','انتهى إليه علو','رحل إليه','تفرد','ازدحم عليه','سمع منه خلق'],1],
+ ['المدارس والأوقاف ودور الحديث',['المدرسة','المدارس','دار الحديث','الخانقاه','وقف كتبه','أوقف','درس بالمدرسة'],1],
+ ['الحياء والأدب في المجلس',['الحياء','حييا','أدب المجلس','لا يضحك','وقار','الوقار','هيبة','مهيبا'],1],
+ ['الفقر والقناعة والعفاف',['الفقر','فقيرا','القناعة','العفاف','الكفاف','ضيق','لم يسأل أحدا','يقتات'],2],
+ ['الغربة والسفر والحج',['حج','حجة','المجاورة','جاور بمكة','الحرمين','الطريق','سافر','غريبا'],2],
+ ['العبادة في رمضان والقرآن',['رمضان','ختمة','ختم القرآن','يختم','التراويح','الاعتكاف','اعتكف'],1],
+];
+function mkTerms(name){
+  const t=TOPICS.find(x=>norm(x[0]).includes(norm(name))||norm(name).includes(norm(x[0].split(' ')[0])));
+  if(t)return {terms:t[1].slice(),min:t[2]};
+  const ws=norm(name).split(/[\s،,]+/).filter(w=>w.length>1&&!['في','من','على','عن','الى','و'].includes(w));
+  const out=new Set();for(const w of ws){out.add(w);if(w.startsWith('ال')&&w.length>4)out.add(w.slice(2))}
+  return {terms:[...out],min:1};
+}
+const T={res:[],shown:0,id:0,cur:null,run:false};
+V.topics=()=>{
+  const mine=store.get('topics',[]);
+  M.innerHTML=`${stabs('topics')}<h2 class="sec">موضوعات مقترحة</h2><p class="lead">اكتب موضوعًا أو بابًا أو اختر من الجاهز، فيُجمع لك ما يتعلق به من الكتاب كله، مرتبًا بقوة الصلة: الأكثر ذكرًا لألفاظ الموضوع أولًا.</p>
+  <form id="tf"><div class="row"><input type="search" id="tn" placeholder="مثال: طلب العلم، الكرم، بر الوالدين…" enterkeyhint="go"><button class="more" style="margin:0">اجلب</button></div></form>
+  <div id="ted" hidden><p class="lead" style="margin:4px 0">الألفاظ التي يُبحث بها (احذف ما لا يناسب أو أضف):</p><div class="tterms" id="tt"></div>
+   <div class="row"><input type="search" id="tadd" placeholder="أضف لفظًا أو عبارة…"><button class="chip" id="taddB">إضافة</button></div>
+   <div class="row"><select id="tmin" aria-label="شرط الصلة"><option value="1">يكفي لفظ واحد</option><option value="2">لفظان على الأقل (أدق)</option><option value="3">ثلاثة ألفاظ على الأقل</option></select>
+   <select id="tsc" aria-label="النطاق"><option value="all">الكتاب كله</option><option value="0">السيرة والخلفاء</option><option value="b">التراجم</option>${VOLW.slice(1).map((w,i)=>`<option value="${i+1}">الجزء ${w}</option>`).join('')}</select></div>
+   <div class="row"><button class="more" style="margin:0" id="tgo">اجلب النصوص</button><button class="chip" id="tsave">حفظ في موضوعاتي</button></div></div>
+  ${mine.length?`<div class="grp">موضوعاتي</div><div class="chips" id="tmine">${mine.map((t,i)=>`<button class="chip" data-m="${i}">${esc(t.name)}</button>`).join('')}<button class="chip" id="tedit">تعديل…</button></div>`:''}
+  <div class="grp">موضوعات جاهزة</div><div class="chips" id="tready">${TOPICS.map((t,i)=>`<button class="chip" data-r="${i}">${esc(t[0])}</button>`).join('')}</div>
+  <p class="lead" id="tp" aria-live="polite"></p><div class="row" id="tfr" hidden><input type="search" id="tflt" placeholder="تصفية النتائج بكلمة…"></div>
+  <div id="tbox"><div class="cl"></div><button class="more" id="tmore" hidden>المزيد</button></div>`;
+  const setCur=(name,terms,min,scope)=>{T.cur={name,terms,min:min||1,scope:scope||'all'};$('#tn').value=name;$('#ted').hidden=false;$('#tmin').value=String(T.cur.min);$('#tsc').value=T.cur.scope;drawTerms()};
+  const drawTerms=()=>{$('#tt').innerHTML=T.cur.terms.map((w,i)=>`<span>${esc(w)}<button data-x="${i}" aria-label="حذف">✕</button></span>`).join('')};
+  $('#tt').onclick=e=>{const b=e.target.closest('[data-x]');if(b){T.cur.terms.splice(+b.dataset.x,1);drawTerms()}};
+  const add=()=>{const v=$('#tadd').value.split(/[،,]/).map(x=>x.trim()).filter(Boolean);if(v.length){T.cur.terms.push(...v);$('#tadd').value='';drawTerms()}};
+  $('#taddB').onclick=add;$('#tadd').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();add()}};
+  $('#tf').onsubmit=e=>{e.preventDefault();const n=$('#tn').value.trim();if(!n)return;const r=mkTerms(n);setCur(n,r.terms,r.min);runTopic()};
+  $('#tready').onclick=e=>{const b=e.target.closest('[data-r]');if(!b)return;const t=TOPICS[+b.dataset.r];setCur(t[0],t[1].slice(),t[2]);runTopic()};
+  const tm=$('#tmine');if(tm)tm.onclick=e=>{
+    if(e.target.id==='tedit'){const m=store.get('topics',[]);tm.innerHTML=m.map((t,i)=>`<button class="chip" data-del="${i}">✕ ${esc(t.name)}</button>`).join('')+'<button class="chip" id="tdone">تم</button>';return}
+    if(e.target.id==='tdone'){V.topics();return}
+    const d=e.target.closest('[data-del]');if(d){const m=store.get('topics',[]);m.splice(+d.dataset.del,1);store.set('topics',m);V.topics();return}
+    const b=e.target.closest('[data-m]');if(!b)return;const t=store.get('topics',[])[+b.dataset.m];setCur(t.name,t.terms.slice(),t.min,t.scope);runTopic()};
+  $('#tgo').onclick=()=>{T.cur.name=$('#tn').value.trim()||T.cur.name;runTopic()};
+  $('#tsave').onclick=()=>{if(!T.cur)return;T.cur.name=$('#tn').value.trim()||T.cur.name;T.cur.min=+$('#tmin').value;T.cur.scope=$('#tsc').value;const m=store.get('topics',[]).filter(t=>t.name!==T.cur.name);m.unshift({name:T.cur.name,terms:T.cur.terms,min:T.cur.min,scope:T.cur.scope});store.set('topics',m.slice(0,60));toast('حُفظ في موضوعاتي')};
+  $('#tmore').onclick=()=>showTopic(false);
+  $('#tflt').oninput=()=>showTopic(true);
+  if(T.cur){setCur(T.cur.name,T.cur.terms,T.cur.min,T.cur.scope);if(T.res.length){$('#tfr').hidden=false;$('#tp').textContent=T.status||'';showTopic(true)}}
+};
+function topicList(){const q=norm(($('#tflt')||{}).value||'').trim();return q?T.res.filter(it=>norm(it.x).includes(q)):T.res}
+function showTopic(reset){
+  const cl=$('#tbox .cl');if(!cl)return;const list=topicList();
+  if(reset){cl.innerHTML='';T.shown=0;bindCards(cl,list)}
+  const upto=Math.min(list.length,T.shown+40);
+  if(upto>T.shown){cl.insertAdjacentHTML('beforeend',list.slice(T.shown,upto).map((it,k)=>card(it,T.shown+k,T.cur.terms,true)).join(''));T.shown=upto}
+  $('#tmore').hidden=T.shown>=list.length;
+}
+function runTopic(){
+  if(!T.cur||!T.cur.terms.length){toast('أضف لفظًا واحدًا على الأقل');return}
+  T.cur.min=+$('#tmin').value;T.cur.scope=$('#tsc').value;
+  const s=T.cur.scope,chunks=s==='all'?[...Array(24)].map((_,i)=>i):s==='0'?[0]:s==='b'?[...Array(23)].map((_,i)=>i+1):[+s];
+  T.res=[];const id=++S.id;T.id=id;const LIMIT=4000;showTopic(true);$('#tfr').hidden=true;
+  const st=t=>{T.status=t;const p=$('#tp');if(p)p.textContent=t};
+  const done=(capped,fails)=>{
+    T.res.sort((a,b)=>b.s-a.s||a.c-b.c||a.o-b.o);
+    let t=T.res.length?`«${T.cur.name}»: ${AN(T.res.length)} نصًّا${capped?' (أول '+AN(LIMIT)+'؛ ارفع شرط الصلة لتدقيق النتائج)':''}، مرتبة بقوة الصلة.`:'لا نتائج. جرّب ألفاظًا أخرى أو شرط صلة أخف.';
+    if(fails.length)t+=` تعذّر تحميل: ${fails.map(c=>c?'الجزء '+VOLW[c]:'السيرة').join('، ')}.`;
+    st(t);$('#tfr').hidden=!T.res.length;showTopic(true);
+    const box=$('#tbox');if(box&&T.res.length)box.scrollIntoView({block:'start'});
+  };
+  const fails=[];
+  const onMsg=d=>{if(d.id!==id)return;
+    if(d.type==='progress')st(`يجمع «${T.cur.name}» من ${d.c?'الجزء '+VOLW[d.c]:'السيرة والخلفاء'}… وجد ${AN(T.res.length)}`);
+    else if(d.type==='hits'){for(const [c,o,x,pg,sc] of d.hits)T.res.push({c,o,x,pg,s:sc,u:unitAt(c,o)})}
+    else if(d.type==='fail')fails.push(d.c);
+    else if(d.type==='done')done(d.capped,fails)};
+  const w=searchWorker();
+  if(w){w.onmessage=e=>onMsg(e.data);w.postMessage({id,base:new URL('./',location.href).href,q:'',mode:'topic',terms:T.cur.terms,min:T.cur.min,chunks,limit:LIMIT})}
+  else (async()=>{const terms=T.cur.terms.map(x=>norm(x)).filter(x=>x.length>1);let total=0;
+    for(const c of chunks){if(T.id!==id)return;onMsg({id,type:'progress',c});let arr;try{arr=await chunk(c)}catch(e){onMsg({id,type:'fail',c});continue}
+      const hits=[];for(let o=0;o<arr.length&&total+hits.length<LIMIT;o++){const t=norm(arr[o][0]);let s=0;for(const w of terms)if(t.includes(w))s++;if(s>=T.cur.min)hits.push([c,o,arr[o][0],arr[o][1],s])}
+      total+=hits.length;onMsg({id,type:'hits',hits});await new Promise(r=>setTimeout(r,0));if(total>=LIMIT)break}
+    onMsg({id,type:'done',capped:total>=LIMIT})})();
+}
+
 let UMAP=null;
 function unitAt(c,o){
   if(!UMAP){UMAP=new Map();for(const e of IDX){if(!UMAP.has(e.c))UMAP.set(e.c,[]);UMAP.get(e.c).push(e)}for(const a of UMAP.values())a.sort((x,y)=>x.f-y.f)}
@@ -503,7 +624,7 @@ function bindInstall(){const b=document.getElementById('instNow');if(b)b.onclick
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPrompt=e;$('#instB').hidden=false;if(!location.hash||location.hash==='#home')V.home()});
 addEventListener('appinstalled',()=>{deferredPrompt=null;$('#instB').hidden=true;toast('ثُبّت التطبيق')});
 $('#instB').onclick=doInstall;
-const APPV='١.٥';
+const APPV='١.٦';
 if('serviceWorker' in navigator&&location.protocol==='https:'&&!/claudeusercontent|claude\.ai/.test(location.hostname)){
   let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(reloaded)return;reloaded=true;location.reload()});
@@ -517,7 +638,7 @@ async function forceUpdate(){toast('يجري التحديث…');try{const rs=aw
 
 /* ---------- routing */
 function setTitle(t){$('#ttl').innerHTML=esc(t)+'<small>سير أعلام النبلاء</small>'}
-const TT={home:'',sira:'السيرة النبوية',events:'أحداث السيرة',zuhd:'الزهاد والعباد',bida:'الرد على المبتدعة',qult:'تعليقات الذهبي',bios:'فهرس التراجم',women:'تراجم النساء',khul:'الخلفاء الراشدون',wafayat:'الوفيات',search:'البحث الشامل',fav:'المفضلة',about:'عن التطبيق'};
+const TT={home:'',sira:'السيرة النبوية',events:'أحداث السيرة',zuhd:'الزهاد والعباد',bida:'الرد على المبتدعة',qult:'تعليقات الذهبي',bios:'فهرس التراجم',women:'تراجم النساء',khul:'الخلفاء الراشدون',wafayat:'الوفيات',search:'البحث الشامل',topics:'موضوعات مقترحة',fav:'المفضلة',about:'عن التطبيق'};
 function go(h){if(location.hash.slice(1)===h)route();else location.hash=h}
 async function route(){
   if(auto.on)auto.toggle();

@@ -20,6 +20,8 @@ async function load(base, c) {
 
 self.onmessage = async ({ data }) => {
   const { id, base, q, mode, chunks, limit } = data;
+  const terms = (data.terms || []).map(x => norm(x.trim())).filter(x => x.length > 1);
+  const minHits = data.min || 1;
   current = id;
   const nq = norm(q.trim());
   const words = nq.split(/\s+/).filter(Boolean);
@@ -34,6 +36,12 @@ self.onmessage = async ({ data }) => {
     const hits = [];
     for (let o = 0; o < arr.length; o++) {
       const t = norm(arr[o][0]);
+      if (mode === 'topic') {          // موضوع: عدد الألفاظ المختلفة المذكورة في الفقرة
+        let s = 0;
+        for (const w of terms) if (t.includes(w)) s++;
+        if (s >= minHits) { hits.push([c, o, arr[o][0], arr[o][1], s]); if (total + hits.length >= limit) break; }
+        continue;
+      }
       const ok = mode === 'phrase' ? t.includes(nq) : words.every(w => t.includes(w));
       if (ok) { hits.push([c, o, arr[o][0], arr[o][1]]); if (total + hits.length >= limit) break; }
     }
