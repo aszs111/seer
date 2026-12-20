@@ -1,0 +1,17 @@
+// عامل الخدمة: يحفظ واجهة التطبيق، ويحفظ كل جزء عند أول فتح ليعمل بلا اتصال
+const V='nubala-v1';
+const CORE=['./','index.html','manifest.webmanifest','icon-192.png','icon-512.png','data/index.json','data/qult.json','data/bida.json','data/zuhd.json','data/sira_ev.json','data/t00.json'];
+self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(CORE)).then(()=>self.skipWaiting()))});
+self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==V).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
+self.addEventListener('fetch',e=>{
+  const r=e.request;if(r.method!=='GET')return;
+  const u=new URL(r.url);
+  // الواجهة: الشبكة أولًا ثم المخزن، لتصل التحديثات
+  if(u.origin===location.origin&&(r.mode==='navigate'||u.pathname.endsWith('.html'))){
+    e.respondWith(fetch(r).then(res=>{const cp=res.clone();caches.open(V).then(c=>c.put(r,cp));return res}).catch(()=>caches.match(r).then(m=>m||caches.match('index.html'))));return;
+  }
+  // البيانات والخطوط: المخزن أولًا
+  if(u.origin===location.origin||/fonts\.(googleapis|gstatic)\.com$/.test(u.hostname)){
+    e.respondWith(caches.match(r).then(m=>m||fetch(r).then(res=>{if(res.ok||res.type==='opaque'){const cp=res.clone();caches.open(V).then(c=>c.put(r,cp))}return res})));
+  }
+});

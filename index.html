@@ -5,6 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>النبلاء — سير أعلام النبلاء</title>
 <meta name="claude:search" content="تطبيق لقراءة كتاب سير أعلام النبلاء للذهبي واستخراج موضوعاته: السيرة النبوية مرتبة مع ما ورد منها في التراجم، وأخبار الزهاد والعباد، وردود الذهبي على المبتدعة، وتعليقاته بقوله قلت. فيه فهرس للتراجم والطبقات والوفيات وبحث شامل وتمرير تلقائي للقراءة.">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0f3b33">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="النبلاء">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Markazi+Text:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -34,6 +42,7 @@ main{max-width:980px;margin:0 auto;padding:12px 14px 120px}
 <header>
   <button class="hb" id="back" aria-label="رجوع" hidden>→</button>
   <h1 id="ttl">النُّبَلاء<small>سير أعلام النبلاء للإمام الذهبي</small></h1>
+  <button class="hb" id="instB" aria-label="تثبيت التطبيق" title="تثبيت التطبيق" hidden>⤓</button>
   <button class="hb" id="homeB" aria-label="الرئيسية">⌂</button>
 </header>
 <main id="main"><div id="load">يجري تحميل فهرس الكتاب…<div class="bar"><i id="lb"></i></div><span id="lt"></span></div></main>
@@ -84,6 +93,7 @@ input[type=search]{flex:1 1 220px}
 .tag{display:inline-block;background:var(--soft);border-radius:6px;padding:0 8px;font-size:15px;color:var(--deep)}
 .acts{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
 .acts button{background:var(--soft);border:0;border-radius:8px;padding:2px 12px;min-height:38px;font-size:17px}
+.inst{margin-top:16px;background:var(--soft);border-radius:14px;padding:12px 16px}.inst b{font-size:22px}.inst p{margin:4px 0;color:var(--mut);font-size:17px}.inst button{background:var(--deep);color:#fff;border:0;border-radius:10px;padding:6px 22px;min-height:44px;margin-top:6px}
 .note{font-size:16px;color:var(--mut);border-inline-start:3px solid var(--gold);padding:4px 10px;margin:10px 0}
 </style>
 
@@ -196,7 +206,8 @@ V.home=()=>{
       ['fav','المفضلة','النصوص التي حفظتها',''],
       ['about','عن التطبيق','المصدر وطريقة الاستخراج والتواصل','']]
      .map(([h,t,s,c])=>`<button class="tile ${c}" data-go="${h}"><b>${t}</b><span>${s}</span></button>`).join('')}
-  </div>`;
+  </div>${installBox()}`;
+  bindInstall();
   M.onclick=e=>{const b=e.target.closest('[data-go]');if(b)go(b.dataset.go)};
 };
 
@@ -400,6 +411,24 @@ $('#fMin').onclick=()=>{FS=Math.max(16,FS-2);store.set('fs',FS);setFS()};
 $('#fMax').onclick=()=>{FS=Math.min(40,FS+2);store.set('fs',FS);setFS()};
 $('#aTop').onclick=()=>scrollTo(0,0);
 auto.show();
+
+
+/* ---------- التثبيت كتطبيق */
+let deferredPrompt=null;
+const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const isIOS=/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+function installBox(){
+  if(standalone())return'';
+  if(deferredPrompt)return`<div class="inst"><b>ثبّت النبلاء على جهازك</b><p>يعمل كتطبيق مستقل بأيقونة على الشاشة الرئيسية، ويحفظ الأجزاء التي تفتحها لتقرأها بلا اتصال.</p><button id="instNow">تثبيت التطبيق</button></div>`;
+  if(isIOS)return`<div class="inst"><b>ثبّت النبلاء على آيفون أو آيباد</b><p>افتح الصفحة في سفاري، واضغط زر المشاركة <span aria-hidden="true">⬆︎</span>، ثم اختر «إضافة إلى الشاشة الرئيسية».</p></div>`;
+  return`<div class="inst"><b>ثبّت النبلاء على جهازك</b><p>في كروم أو إيدج: افتح قائمة المتصفح ⋮ واختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».</p></div>`;
+}
+async function doInstall(){if(!deferredPrompt)return;deferredPrompt.prompt();try{await deferredPrompt.userChoice}catch(e){}deferredPrompt=null;$('#instB').hidden=true;if(location.hash.slice(1)==='home'||!location.hash)V.home()}
+function bindInstall(){const b=document.getElementById('instNow');if(b)b.onclick=doInstall}
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPrompt=e;$('#instB').hidden=false;if(!location.hash||location.hash==='#home')V.home()});
+addEventListener('appinstalled',()=>{deferredPrompt=null;$('#instB').hidden=true;toast('ثُبّت التطبيق')});
+$('#instB').onclick=doInstall;
+if('serviceWorker' in navigator&&location.protocol==='https:'&&!/claudeusercontent|claude\.ai/.test(location.hostname)){addEventListener('load',()=>{navigator.serviceWorker.register('sw.js').catch(()=>{})})}
 
 /* ---------- routing */
 function setTitle(t){$('#ttl').innerHTML=esc(t)+'<small>سير أعلام النبلاء</small>'}

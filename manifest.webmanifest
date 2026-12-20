@@ -1,0 +1,17 @@
+{
+  "name": "النبلاء — سير أعلام النبلاء",
+  "short_name": "النبلاء",
+  "description": "قراءة سير أعلام النبلاء للذهبي واستخراج السيرة النبوية وأخبار الزهاد وردود الذهبي وتعليقاته",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f3b33",
+  "theme_color": "#0f3b33",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
