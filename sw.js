@@ -1,5 +1,5 @@
 // عامل الخدمة: يحفظ واجهة التطبيق، ويحفظ كل جزء عند أول فتح ليعمل بلا اتصال
-const V='nubala-v5';
+const V='nubala-v6';
 const CORE=['./','index.html','search-worker.js','manifest.webmanifest','icon-192.png','icon-512.png','data/index.json','data/qult.json','data/bida.json','data/zuhd.json','data/sira_ev.json','data/t00.json'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(CORE.map(u=>new Request(u,{cache:'reload'})))).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==V).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
