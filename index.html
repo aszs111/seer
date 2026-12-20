@@ -353,7 +353,9 @@ V.about=()=>{
   <p><b>النُّبَلاء</b> تطبيق لقراءة كتاب «سير أعلام النبلاء» للإمام شمس الدين محمد بن أحمد الذهبي (ت ٧٤٨هـ)، واستخراج موضوعاته الكبرى منه.</p>
   <p><b>النص:</b> طبعة مؤسسة الرسالة، الثالثة ١٤٠٥هـ، بتحقيق مجموعة من المحققين بإشراف الشيخ شعيب الأرناؤوط، عن نسخة المكتبة الشاملة (رقم ١٠٩٠٦) كما نشرها مشروع OpenITI. أرقام الأجزاء والصفحات في التراجم هي أرقام هذه الطبعة، وأما قسما السيرة النبوية والخلفاء فلا أرقام صفحات لهما في النسخة الرقمية. حُذفت الحواشي وأرقامها.</p>
   <p><b>طريقة الاستخراج:</b> الأقسام الموضوعية (أحداث السيرة في التراجم، الزهاد والعباد، الرد على المبتدعة، تبويب «قلت»، سنوات الوفاة) مستخرجة آليًّا بقوائم ألفاظ مدروسة، فقد يفوتها نص أو يدخلها ما ليس منها. والأصل عند الاعتماد الرجوع إلى الموضع في الكتاب بزر «في موضعه».</p>
+  <p><b>الإصدار:</b> ${APPV} <button class="chip" id="updB">تحقق من التحديث</button></p>
   <p><b>للمراسلة والاستدراكات والاقتراحات:</b> <a href="mailto:Muslm111@gmail.com">Muslm111@gmail.com</a> (Muslm111@gmail.com)</p></div>`;
+  $('#updB').onclick=forceUpdate;
 };
 
 /* ---------- reader */
@@ -451,7 +453,17 @@ function bindInstall(){const b=document.getElementById('instNow');if(b)b.onclick
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPrompt=e;$('#instB').hidden=false;if(!location.hash||location.hash==='#home')V.home()});
 addEventListener('appinstalled',()=>{deferredPrompt=null;$('#instB').hidden=true;toast('ثُبّت التطبيق')});
 $('#instB').onclick=doInstall;
-if('serviceWorker' in navigator&&location.protocol==='https:'&&!/claudeusercontent|claude\.ai/.test(location.hostname)){addEventListener('load',()=>{navigator.serviceWorker.register('sw.js').catch(()=>{})})}
+const APPV='١.٢';
+if('serviceWorker' in navigator&&location.protocol==='https:'&&!/claudeusercontent|claude\.ai/.test(location.hostname)){
+  let reloaded=false;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(reloaded)return;reloaded=true;location.reload()});
+  addEventListener('load',()=>{navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{
+    const chk=()=>reg.update().catch(()=>{});chk();
+    document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')chk()});
+    setInterval(chk,30*60*1000);
+  }).catch(()=>{})});
+}
+async function forceUpdate(){toast('يجري التحديث…');try{const rs=await navigator.serviceWorker?.getRegistrations?.()||[];for(const r of rs)await r.unregister();const ks=await caches.keys();for(const k of ks)await caches.delete(k)}catch(e){}location.replace(location.pathname+'?v='+Date.now())}
 
 /* ---------- routing */
 function setTitle(t){$('#ttl').innerHTML=esc(t)+'<small>سير أعلام النبلاء</small>'}
