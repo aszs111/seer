@@ -1,17 +1,24 @@
+importScripts('idb.js');
 // عامل البحث الشامل: يعمل في الخلفية فلا تتجمد الواجهة، ويرسل النتائج جزءًا جزءًا
 const store = new Map();          // الأجزاء المحمّلة (نص خام)
 let current = 0;                  // رقم البحث الجاري، لإيقاف البحث القديم عند بدء جديد
 const norm = s => s.replace(/[\u064B-\u0652\u0670\u0640]/g, '').replace(/[إأآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
 
 async function load(base, c) {
-  if (store.has(c)) return store.get(c);
+  const key = base + '#' + c;
+  if (store.has(key)) return store.get(key);
+  if (base.startsWith('idb:')) {                 // كتاب أضافه المستخدم، محفوظ في الجهاز
+    const arr = await idbGet(base.slice(4) + '/t' + String(c).padStart(2, '0'));
+    if (!arr) throw new Error('missing');
+    store.set(key, arr); if (store.size > 40) store.delete(store.keys().next().value); return arr;
+  }
   let err;
   for (let t = 0; t < 3; t++) {           // ثلاث محاولات لكل جزء
     try {
-      const r = await fetch(base + 'data/t' + String(c).padStart(2, '0') + '.json', { cache: t ? 'reload' : 'default' });
+      const r = await fetch(base + 't' + String(c).padStart(2, '0') + '.json', { cache: t ? 'reload' : 'default' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const arr = await r.json();
-      store.set(c, arr);
+      store.set(key, arr); if (store.size > 40) store.delete(store.keys().next().value);
       return arr;
     } catch (e) { err = e; await new Promise(z => setTimeout(z, 800 * (t + 1))); }
   }

@@ -1,0 +1,766 @@
+/* مقروءات — جرد وتكنيش
+   مكتبة لقراءة كتب التراث: قراءة متواصلة، وموضوعات، ومقارنات، وإضافة مقروء جديد */
+{
+const APPV = '٢.٠';
+const $ = s => document.querySelector(s), M = $('#main');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const AN = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
+const norm = s => String(s).replace(/[\u064B-\u0652\u0670\u0640]/g, '').replace(/[إأآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+const store = { get(k, d) { try { const v = localStorage.getItem('nubala.' + k); return v == null ? d : JSON.parse(v) } catch (e) { return d } }, set(k, v) { try { localStorage.setItem('nubala.' + k, JSON.stringify(v)) } catch (e) { } } };
+function toast(t) { const e = $('#toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => e.style.display = 'none', 1900) }
+const VOLW = ['', 'الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر', 'الحادي عشر', 'الثاني عشر', 'الثالث عشر', 'الرابع عشر', 'الخامس عشر', 'السادس عشر', 'السابع عشر', 'الثامن عشر', 'التاسع عشر', 'العشرون', 'الحادي والعشرون', 'الثاني والعشرون', 'الثالث والعشرون', 'الرابع والعشرون', 'الخامس والعشرون'];
+const volName = v => VOLW[v] || AN(v);
+const COLORS = ['#0f3b33', '#6b2d1f', '#1f3f6b', '#5a4a12', '#3d2a5c', '#2c5a3a', '#6b1f4a', '#24505c'];
+
+/* ---------- المكتبة */
+let META = [];
+const L = new Map();
+let B = null;
+const metaOf = id => META.find(m => m.id === id);
+function myBooks() { return store.get('mybooks', []) }
+
+async function fetchJSON(url, onp) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  if (!r.body || !onp) return r.json();
+  const rd = r.body.getReader(); let got = 0; const parts = [];
+  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; onp(got) }
+  const all = new Uint8Array(got); let o = 0; for (const p of parts) { all.set(p, o); o += p.length }
+  return JSON.parse(new TextDecoder().decode(all));
+}
+async function loadBook(id, onp) {
+  if (L.has(id)) return L.get(id);
+  const m = metaOf(id); if (!m) throw new Error('no book');
+  let d;
+  if (m.base.startsWith('idb:')) d = await idbGet(id + '/index');
+  else d = await fetchJSON(m.base + 'index.json', onp);
+  if (!d) throw new Error('missing');
+  const bk = { m, id, IDX: [], BYU: new Map(), BIOS: [], HEADS: [], cache: new Map(), chunks: d.chunks || m.chunks || 1 };
+  let grp = '';
+  for (const e0 of d.index) {
+    const e = Object.assign({}, e0);
+    if (id === 'siyar') {
+      if (e.k === 'bio') { e.k = 'b'; e.lv = 5 }
+      else { e.s = e.k; e.lv = e.k === 'head' ? 2 : Math.min(e.lv || 2, 4); e.k = 'h' }
+    }
+    if (e.k === 'h' && e.lv <= 3) grp = e.t;
+    if (e.k === 'b') { if (!e.g) e.g = grp; e.nt = norm(e.t); bk.BIOS.push(e) } else bk.HEADS.push(e);
+    bk.IDX.push(e); bk.BYU.set(e.i, e);
+  }
+  bk.IDX.sort((a, b) => a.c - b.c || a.f - b.f);
+  bk.IDX.forEach((e, k) => e.q = k);
+  L.set(id, bk); return bk;
+}
+async function chunk(bk, c) {
+  if (bk.cache.has(c)) return bk.cache.get(c);
+  const name = 't' + String(c).padStart(2, '0');
+  const p = (bk.m.base.startsWith('idb:') ? idbGet(bk.id + '/' + name).then(x => { if (!x) throw new Error('missing'); return x }) : fetchJSON(bk.m.base + name + '.json'))
+    .catch(e => { bk.cache.delete(c); throw e });
+  bk.cache.set(c, p);
+  if (bk.cache.size > 8) { const k = bk.cache.keys().next().value; if (k !== c) bk.cache.delete(k) }
+  return p;
+}
+function unitAt(bk, c, o) {
+  if (!bk.umap) { bk.umap = new Map(); for (const e of bk.IDX) { if (!bk.umap.has(e.c)) bk.umap.set(e.c, []); bk.umap.get(e.c).push(e) } }
+  const a = bk.umap.get(c) || []; let lo = 0, hi = a.length - 1, best = null;
+  while (lo <= hi) { const mid = (lo + hi) >> 1; if (a[mid].f <= o) { best = a[mid]; lo = mid + 1 } else hi = mid - 1 }
+  return best ? best.i : null;
+}
+function refTxt(bk, u, pg, vol) {
+  const e = bk && bk.BYU.get(u); if (!e) return '';
+  if (bk.id === 'siyar' && e.k === 'h' && (e.s === 'sira' || e.s === 'khul')) return e.s === 'sira' ? 'السيرة النبوية' : 'سير الخلفاء الراشدين';
+  const v = vol || e.v; const p = pg || e.p;
+  return (v ? 'ج' + AN(v) : '') + (p ? ' ص' + AN(p) : '');
+}
+
+/* ---------- تنسيق النص */
+function hlRegex(hl) {
+  if (!hl) return null;
+  const ws = (Array.isArray(hl) ? hl : String(hl).trim().split(/\s+/)).map(x => x.trim()).filter(x => x.length > 1).sort((a, b) => b.length - a.length);
+  if (!ws.length) return null;
+  const pat = w => [...norm(w)].map(ch => ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).map(ch => ch === 'ا' ? '[اأإآٱ]' : ch === 'ي' ? '[يى]' : ch === 'ه' ? '[هة]' : ch).join('[\\u064B-\\u0652\\u0640]*');
+  try { return new RegExp('(' + ws.map(pat).join('|') + ')', 'g') } catch (e) { return null }
+}
+function inline(t, re) {
+  let s = esc(t).replace(/\{([^{}]+)\}/g, '<span class="ay">﴿$1﴾</span>');
+  if (re) s = s.replace(re, '<mark>$1</mark>');
+  return s;
+}
+function fmt(t, hl) { return inline(t, hlRegex(hl)) }
+function paraHTML(t, re, attrs, cls, extra) {
+  if (t.includes('✽')) {
+    const hs = t.split('✽').map(x => x.trim()).filter(Boolean);
+    if (hs.length >= 2 && hs.every(h => h.length < 120)) return `<div class="verse" ${attrs}>${hs.map(h => `<span>${inline(h, re)}</span>`).join('')}</div>`;
+    t = t.replace(/✽/g, '…');
+  }
+  return `<p ${attrs}${cls ? ` class="${cls}"` : ''}>${inline(t, re)}${extra || ''}</p>`;
+}
+
+/* ---------- المفضلة والنسخ */
+let FAV = store.get('fav', []).map(f => Object.assign({ b: 'siyar' }, f));
+const isFav = (b, c, o) => FAV.some(f => f.b === b && f.c === c && f.o === o);
+function togFav(it) { const i = FAV.findIndex(f => f.b === it.b && f.c === it.c && f.o === it.o); if (i >= 0) { FAV.splice(i, 1); toast('أزيل من المفضلة') } else { FAV.unshift({ b: it.b, c: it.c, o: it.o, u: it.u, pg: it.pg || 0, x: it.x.slice(0, 700), at: Date.now() }); toast('أضيف إلى المفضلة') } store.set('fav', FAV) }
+async function copyT(t) { try { await navigator.clipboard.writeText(t); toast('نُسخ النص') } catch (e) { toast('تعذر النسخ') } }
+function withRef(it) { const bk = L.get(it.b); const e = bk && bk.BYU.get(it.u); return it.x + '\n\n[' + (e ? e.t + ' — ' : '') + (bk ? bk.m.t + ' لـ' + bk.m.a + '، ' + refTxt(bk, it.u, it.pg, it.v) : '') + ']' }
+async function shareT(t) { try { if (navigator.share) { await navigator.share({ text: t }); return } } catch (e) { } copyT(t) }
+
+/* ---------- بطاقات النصوص المستخرجة */
+function excerpt(x, hl) {
+  if (x.length <= 700) return null;
+  const n = norm(x), ws = (Array.isArray(hl) ? hl : [hl || '']).map(w => norm(w)).filter(w => w.length > 1);
+  let p = -1; for (const w of ws) { const k = n.indexOf(w); if (k >= 0 && (p < 0 || k < p)) p = k }
+  if (p < 0) p = 0; const a = Math.max(0, p - 250), b = Math.min(x.length, a + 650);
+  return (a > 0 ? '… ' : '') + x.slice(a, b) + (b < x.length ? ' …' : '');
+}
+function card(it, i, hl, trim, showBook) {
+  const bk = L.get(it.b), e = bk && bk.BYU.get(it.u); const ex = trim ? excerpt(it.x, hl) : null;
+  return `<div class="card" data-i="${i}"><div class="src">${showBook && bk ? `<span class="tag">${esc(bk.m.s || bk.m.t)}</span>` : ''}<button data-open>${esc(e ? e.t : '')}</button><span>${esc(refTxt(bk, it.u, it.pg, it.v))}</span>${(it.tg || []).map(t => `<span class="tag">${esc(t)}</span>`).join(' ')}</div><div class="tx">${fmt(ex || it.x, hl)}</div>${ex ? `<button class="chip" data-full>عرض الفقرة كاملة</button>` : ''}<div class="acts"><button data-act="copy">نسخ</button><button data-act="share">مشاركة</button><button data-act="fav">${isFav(it.b, it.c, it.o) ? '★ في المفضلة' : '☆ مفضلة'}</button><button data-open>في موضعه ←</button></div></div>`;
+}
+function bindCards(root, items, hl) {
+  root.onclick = ev => {
+    const cd = ev.target.closest('.card'); if (!cd) return; const it = items[+cd.dataset.i]; if (!it) return;
+    if (ev.target.closest('[data-full]')) { cd.querySelector('.tx').innerHTML = fmt(it.x, hl); ev.target.closest('[data-full]').remove(); return }
+    if (ev.target.closest('[data-open]')) { go(`b-${it.b}-u-${it.u}-${it.o}`); return }
+    const a = ev.target.closest('[data-act]'); if (!a) return;
+    if (a.dataset.act === 'copy') copyT(withRef(it));
+    if (a.dataset.act === 'share') shareT(withRef(it));
+    if (a.dataset.act === 'fav') { togFav(it); a.textContent = isFav(it.b, it.c, it.o) ? '★ في المفضلة' : '☆ مفضلة' }
+  };
+}
+function pagedCards(box, items, hl, opt = {}) {
+  let n = 0; const step = opt.step || 40;
+  box.innerHTML = '<div class="cl"></div><button class="more" hidden>المزيد</button>';
+  const cl = box.querySelector('.cl'), mb = box.querySelector('.more');
+  const add = () => { cl.insertAdjacentHTML('beforeend', items.slice(n, n + step).map((it, k) => card(it, n + k, hl, opt.trim, opt.showBook)).join('')); n += step; mb.hidden = n >= items.length };
+  mb.onclick = add; bindCards(cl, items, hl); add();
+  if (!items.length && opt.empty) cl.innerHTML = `<p class="lead">${opt.empty}</p>`;
+}
+
+/* ---------- عامل البحث */
+let SW = null, SID = 0;
+function worker() { if (SW) return SW; try { SW = new Worker('search-worker.js') } catch (e) { SW = null } return SW }
+function scan(bk, opts, cb) {
+  const id = ++SID;
+  const chunks = opts.chunks || [...Array(bk.chunks)].map((_, i) => i);
+  return new Promise(resolve => {
+    const w = worker();
+    const handle = d => { if (d.id !== id) return; cb(d); if (d.type === 'done') resolve(d) };
+    if (w) {
+      w.onmessage = e => handle(e.data);
+      const base = bk.m.base.startsWith('idb:') ? bk.m.base : new URL(bk.m.base, location.href).href;
+      w.postMessage(Object.assign({ id, base, chunks, limit: opts.limit || 3000 }, opts.msg));
+      return;
+    }
+    (async () => {
+      const terms = (opts.msg.terms || []).map(norm).filter(x => x.length > 1), q = norm(opts.msg.q || ''), words = q.split(/\s+/).filter(Boolean);
+      let total = 0;
+      for (const c of chunks) {
+        if (SID !== id) return; handle({ id, type: 'progress', c });
+        let arr; try { arr = await chunk(bk, c) } catch (e) { handle({ id, type: 'fail', c }); continue }
+        const hits = [];
+        for (let o = 0; o < arr.length && total + hits.length < (opts.limit || 3000); o++) {
+          const t = norm(arr[o][0]);
+          if (opts.msg.mode === 'topic') { let s = 0; for (const w of terms) if (t.includes(w)) s++; if (s >= (opts.msg.min || 1)) hits.push([c, o, arr[o][0], arr[o][1], s]) }
+          else if (opts.msg.mode === 'phrase' ? t.includes(q) : words.every(x => t.includes(x))) hits.push([c, o, arr[o][0], arr[o][1]]);
+        }
+        total += hits.length; if (hits.length) handle({ id, type: 'hits', hits });
+        await new Promise(r => setTimeout(r, 0));
+      }
+      handle({ id, type: 'done', capped: total >= (opts.limit || 3000) });
+    })();
+  });
+}
+
+/* ---------- العنوان والتنقل */
+function setTitle(t, sub) { $('#ttl').innerHTML = esc(t) + '<small>' + esc(sub || 'مقروءات — جرد وتكنيش') + '</small>' }
+function go(h) { if (location.hash.slice(1) === h) route(); else location.hash = h }
+const V = {};
+
+/* ===== المكتبة ===== */
+V.home = () => {
+  setTitle('مقروءات', 'جرد وتكنيش');
+  const pos = store.get('pos', {});
+  M.innerHTML = `<section class="hero"><div><h2>مقروءات</h2><p>جرد وتكنيش: اختر كتابًا تقرؤه قراءة متواصلة منسقة، واجمع منه الموضوعات، وقارن مسائله وتراجمه بكتب أخرى.</p></div>
+  <svg class="seal" viewBox="0 0 120 120" aria-hidden="true"><g fill="none" stroke="#e5bd62" stroke-width="2"><path d="M22 30 Q60 18 60 30 Q60 18 98 30 V96 Q60 84 60 96 Q60 84 22 96Z"/><path d="M60 30 V96"/><path d="M32 44 H52 M32 54 H52 M32 64 H50 M68 44 H88 M68 54 H88 M68 64 H86" opacity=".6"/></g></svg></section>
+  <div class="lib">
+   <button class="book addbook" data-go="add"><span class="spine">+</span><div><b>مقروء جديد</b><span>أضف كتابًا من فهرس مفتوح فيه آلاف الكتب، أو من ملف عندك</span></div></button>
+   ${META.map((m, i) => `<button class="book" data-go="b-${m.id}"><span class="spine" style="--c:${COLORS[i % COLORS.length]}">${esc((m.s || m.t).split(' ').slice(0, 3).join(' '))}</span><div><b>${esc(m.t)}</b><span>${esc(m.a)}${m.d ? ' (ت ' + AN(m.d) + 'هـ)' : ''}</span>${m.ed ? `<span>${esc(m.ed)}</span>` : ''}${pos[m.id] ? '<em>تابع القراءة ←</em>' : ''}${m.user ? '<em>من مقروءاتك المضافة</em>' : ''}</div></button>`).join('')}
+  </div>
+  <div class="grid" style="margin-top:14px">
+   <button class="tile" data-go="compare"><b>المقارنات</b><span>قارن ترجمة أو موضوعًا أو مسألة بين كتب مكتبتك</span></button>
+   <button class="tile" data-go="fav"><b>المفضلة</b><span>النصوص التي حفظتها من كل الكتب</span></button>
+   <button class="tile" data-go="about"><b>عن التطبيق</b><span>المصادر والطبعات والتحديث والتواصل</span></button>
+  </div>${installBox()}`;
+  M.onclick = e => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go) };
+  bindInstall();
+};
+
+/* ===== صفحة الكتاب ===== */
+async function openBook(id) {
+  if (B && B.id === id) return B;
+  M.innerHTML = '<div id="load">يجري فتح الكتاب…<div class="bar"><i id="lb"></i></div><span id="lt"></span></div>';
+  try { B = await loadBook(id, n => { const lb = $('#lb'); if (lb) { lb.style.width = Math.min(100, n / 30000) + '%'; $('#lt').textContent = AN((n / 1048576).toFixed(1)) + ' م.ب' } }) }
+  catch (e) { M.innerHTML = '<p class="lead">تعذّر فتح الكتاب. تحقق من الاتصال ثم أعد المحاولة.</p>'; throw e }
+  return B;
+}
+const SIYAR_TILES = [['sira', 'السيرة النبوية', 'كاملة على ترتيب الذهبي'], ['events', 'أحداث السيرة في التراجم', '٣٢ حدثًا وما رُوي عنها في التراجم'], ['zuhd', 'الزهاد والعباد', 'أخبار السلف في الزهد والعبادة'], ['bida', 'الرد على المبتدعة', 'كلام الذهبي في الفرق والبدع'], ['qult', '«قلتُ»: تعليقات الذهبي', 'مبوبة: الأحاديث، الرجال، التواريخ، الفوائد'], ['khul', 'سير الخلفاء الراشدين', 'الخلافة الراشدة وحوادثها'], ['women', 'تراجم النساء', 'أمهات المؤمنين والصحابيات والعالمات']];
+V.book = bk => {
+  const m = bk.m, pos = store.get('pos', {})[bk.id];
+  setTitle(m.s || m.t);
+  const nb = bk.BIOS.length, nh = bk.HEADS.length;
+  M.innerHTML = `<section class="hero"><div><h2>${esc(m.t)}</h2><p>${esc(m.a)}${m.d ? ' (ت ' + AN(m.d) + 'هـ)' : ''}${m.ed ? ' — ' + esc(m.ed) : ''}</p>
+   <div class="stats">${nb ? `<span><b>${AN(nb)}</b> ترجمة</span>` : ''}<span><b>${AN(nh)}</b> بابًا وفصلًا</span></div></div></section>
+  <div class="grid">
+   <button class="tile main" data-go="${pos ? `b-${bk.id}-u-${pos.u}-${pos.o}` : `b-${bk.id}-u-${bk.IDX[0].i}`}"><b>${pos ? 'تابع القراءة' : 'القراءة المتواصلة'}</b><span>${pos ? 'من حيث توقفت: ' + esc((bk.BYU.get(pos.u) || {}).t || '') : 'النص منسقًا ملوّن العناوين، يُقرأ متصلًا من أوله'}</span></button>
+   <button class="tile main" data-go="b-${bk.id}-toc"><b>الفهرس</b><span>الأبواب والفصول${nb && nb <= 1500 ? ' والتراجم' : ''}، وتبدأ القراءة من أي موضع</span></button>
+   ${nb ? `<button class="tile main" data-go="b-${bk.id}-bios"><b>فهرس التراجم</b><span>بحث بالاسم، وتصفح بالأجزاء والطبقات</span></button>` : ''}
+   ${bk.BIOS.filter(e => e.d).length > 100 ? `<button class="tile main" data-go="b-${bk.id}-wafayat"><b>الوفيات على السنين</b><span>الأعلام مرتبون بسنة الوفاة قرنًا قرنًا</span></button>` : ''}
+   <button class="tile main" data-go="b-${bk.id}-topics"><b>الموضوعات</b><span>اختر موضوعًا أو اقترح موضوعًا فيُجمع لك من الكتاب</span></button>
+   <button class="tile main" data-go="b-${bk.id}-search"><b>البحث في الكتاب</b><span>بكلمة أو عبارة، في الكتاب كله</span></button>
+   <button class="tile main" data-go="compare"><b>المقارنات</b><span>قارن موضوعًا أو ترجمة من هذا الكتاب بكتب أخرى</span></button>
+   ${bk.id === 'siyar' ? SIYAR_TILES.map(([h, t, s]) => `<button class="tile" data-go="b-siyar-${h}"><b>${t}</b><span>${s}</span></button>`).join('') : ''}
+  </div>
+  <p class="note">النص: ${esc(m.ed || '')}${m.src ? '، عن ' + esc(m.src) : ''}. بلا تشكيل، وحُذفت الحواشي.</p>
+  ${m.user ? `<button class="chip" id="delBook">حذف هذا الكتاب من مقروءاتي</button>` : ''}`;
+  M.onclick = e => { const b = e.target.closest('[data-go]'); if (b) { if (b.dataset.go === 'compare') CMP.from = bk.id; go(b.dataset.go) } };
+  const db = $('#delBook'); if (db) db.onclick = async () => {
+    if (db.dataset.sure !== '1') { db.dataset.sure = '1'; db.textContent = 'اضغط مرة أخرى لتأكيد الحذف'; return }
+    await idbDelPrefix(bk.id + '/'); store.set('mybooks', myBooks().filter(x => x.id !== bk.id)); L.delete(bk.id); B = null; await loadMeta(); toast('حُذف الكتاب'); go('home');
+  };
+};
+
+/* ===== الفهرس ===== */
+V.toc = bk => {
+  setTitle('الفهرس', bk.m.s || bk.m.t);
+  const withBios = bk.BIOS.length <= 1500;
+  const list = bk.IDX.filter(e => e.k === 'h' || withBios);
+  M.innerHTML = `<h2 class="sec">الفهرس</h2><p class="lead">اختر موضعًا تبدأ القراءة منه، ثم يتصل النص بما بعده.${withBios ? '' : ' والتراجم في «فهرس التراجم».'}</p>
+  <div class="row"><input type="search" id="flt" placeholder="تصفية العناوين…"></div><div class="tree" id="tr"></div><button class="more" id="tm" hidden>المزيد</button>`;
+  let items = list, n = 0;
+  const add = () => { $('#tr').insertAdjacentHTML('beforeend', items.slice(n, n + 300).map(e => `<button class="l${e.k === 'b' ? 5 : Math.min(e.lv || 2, 4)}" data-u="${e.i}">${e.k === 'b' ? '• ' : ''}${esc(e.t || '…')}${e.v ? ` <small style="color:var(--mut)">ج${AN(e.v)}${e.p ? ' ص' + AN(e.p) : ''}</small>` : ''}</button>`).join('')); n += 300; $('#tm').hidden = n >= items.length };
+  const draw = () => { const q = norm($('#flt').value.trim()); items = q ? list.filter(e => norm(e.t).includes(q)) : list; n = 0; $('#tr').innerHTML = ''; add() };
+  $('#flt').oninput = draw; $('#tm').onclick = add; draw();
+  $('#tr').onclick = ev => { const b = ev.target.closest('[data-u]'); if (b) go(`b-${bk.id}-u-${b.dataset.u}`) };
+};
+
+/* ===== فهرس التراجم ===== */
+function bioList(bk, box, bs, step = 120) {
+  let n = 0; box.innerHTML = '<ul class="list"></ul><button class="more" hidden>المزيد</button>';
+  const ul = box.querySelector('ul'), mb = box.querySelector('.more'); let lastG = null;
+  const add = () => { let h = ''; for (const e of bs.slice(n, n + step)) { if (e.g !== lastG && e.g) h += `<li class="grp">${esc(e.g)}</li>`; lastG = e.g; h += `<li><button class="it" data-u="${e.i}"><span class="n">${e.v ? AN(e.v) : ''}${e.n ? '/' + AN(e.n) : ''}</span><span class="nm">${esc(e.t)}</span><span class="meta">${e.d ? 'ت ' + AN(e.d) + 'هـ' : ''}</span></button></li>` } ul.insertAdjacentHTML('beforeend', h); n += step; mb.hidden = n >= bs.length };
+  mb.onclick = add; ul.onclick = ev => { const b = ev.target.closest('[data-u]'); if (b) go(`b-${bk.id}-u-${b.dataset.u}`) }; add();
+  if (!bs.length) box.innerHTML = '<p class="lead">لا نتائج.</p>';
+}
+V.bios = (bk, women) => {
+  setTitle(women ? 'تراجم النساء' : 'فهرس التراجم', bk.m.s || bk.m.t);
+  const vols = [...new Set(bk.BIOS.map(e => e.v).filter(Boolean))].sort((a, b) => a - b);
+  const st = store.get('bf.' + bk.id, { v: '', q: '' });
+  M.innerHTML = `<h2 class="sec">${women ? 'تراجم النساء' : 'فهرس التراجم'}</h2><p class="lead">${AN(women ? bk.BIOS.filter(e => e.w).length : bk.BIOS.length)} ترجمة. الرقم: الجزء/رقم الترجمة.</p>
+  <div class="row"><input type="search" id="flt" placeholder="ابحث بالاسم أو الكنية أو النسبة…" value="${esc(st.q)}">${vols.length > 1 ? `<select id="vol" aria-label="الجزء"><option value="">كل الأجزاء</option>${vols.map(v => `<option value="${v}" ${st.v == v ? 'selected' : ''}>الجزء ${volName(v)}</option>`).join('')}</select>` : ''}</div>
+  ${!women && bk.BIOS.some(e => e.w) ? `<div class="chips"><button class="chip" id="wom" aria-pressed="false">النساء فقط</button></div>` : ''}<div id="box"></div>`;
+  let wonly = !!women;
+  const draw = () => { const q = norm($('#flt').value.trim()), v = $('#vol') ? $('#vol').value : ''; store.set('bf.' + bk.id, { v, q: $('#flt').value }); bioList(bk, $('#box'), bk.BIOS.filter(e => (!wonly || e.w) && (!v || e.v == v) && (!q || e.nt.includes(q)))) };
+  $('#flt').oninput = draw; if ($('#vol')) $('#vol').onchange = draw;
+  const w = $('#wom'); if (w) w.onclick = () => { wonly = !wonly; w.setAttribute('aria-pressed', wonly); draw() };
+  draw();
+};
+
+/* ===== القراءة المتواصلة ===== */
+let rd = { lo: 0, hi: 0, busy: false };
+async function renderUnit(bk, e) {
+  const arr = await chunk(bk, e.c); let h = '';
+  const dh = bk.m.dhahabi;
+  if (e.k === 'b') {
+    h += `<h3 class="bio" id="h${e.i}">${e.n ? AN(e.n) + ' - ' : ''}${esc(e.t)}</h3><div class="bm">${e.v ? `<span>الجزء ${volName(e.v)}${e.p ? '، ص ' + AN(e.p) : ''}</span>` : ''}${e.g ? `<span>${esc(e.g)}</span>` : ''}${e.d ? `<span>الوفاة: ${AN(e.d)}هـ تقريبًا</span>` : ''}${e.w ? '<span>من النساء</span>' : ''}<button data-cmp="${e.i}">قارنها بالكتب الأخرى</button></div>`;
+  } else {
+    h += `<h3 class="h${Math.min(e.lv || 2, 4)}" id="h${e.i}">${esc(e.t)}</h3>`;
+  }
+  let lastPg = -1;
+  for (let o = e.f; o < e.l; o++) {
+    const row = arr[o]; if (!row) break;
+    const [t, pg] = row; const q = dh && /^قلت\b/.test(t);
+    const pgm = pg && pg !== lastPg ? `<span class="pg">[${row[2] ? 'ج' + AN(row[2]) + ' ' : ''}ص${AN(pg)}]</span>` : '';
+    h += paraHTML(t, null, `id="p${e.c}-${o}" data-c="${e.c}" data-o="${o}" data-u="${e.i}" data-pg="${pg}" data-v="${row[2] || e.v || 0}"`, q ? 'q' : '', pgm);
+    lastPg = pg;
+  }
+  return h;
+}
+async function openReader(bk, u, o) {
+  const e = bk.BYU.get(+u); if (!e) return go('b-' + bk.id);
+  const pos = e.q; rd = { lo: pos, hi: pos, busy: false, bk };
+  setTitle(e.t.length > 40 ? e.t.slice(0, 40) + '…' : e.t, bk.m.s || bk.m.t);
+  M.innerHTML = `<div class="navb"><button id="prevU">${pos > 0 ? '→ ' + esc(bk.IDX[pos - 1].t.slice(0, 40)) : ''}</button><button id="tocU">الفهرس</button></div><article class="reader" id="rd">${await renderUnit(bk, e)}</article><div class="navb"><span></span><button id="nextU">${pos < bk.IDX.length - 1 ? esc(bk.IDX[pos + 1].t.slice(0, 40)) + ' ←' : ''}</button></div>`;
+  $('#prevU').hidden = pos <= 0;
+  $('#prevU').onclick = () => go(`b-${bk.id}-u-${bk.IDX[pos - 1].i}`);
+  $('#tocU').onclick = () => go(`b-${bk.id}-${e.k === 'b' && bk.BIOS.length > 1500 ? 'bios' : 'toc'}`);
+  $('#nextU').onclick = () => appendNext();
+  $('#dock').classList.add('on');
+  if (o != null) { const p = document.getElementById(`p${e.c}-${o}`); if (p) { p.classList.add('hl'); p.scrollIntoView({ block: 'center' }) } } else window.scrollTo(0, 0);
+  $('#rd').onclick = paraTap;
+  for (let k = 0; k < 12 && document.body.scrollHeight < innerHeight * 2.5 && rd.hi < bk.IDX.length - 1; k++) await appendNext();
+  savePos();
+}
+async function appendNext() {
+  const bk = rd.bk; if (!bk || rd.busy || rd.hi >= bk.IDX.length - 1) return; rd.busy = true; rd.hi++;
+  try { $('#rd').insertAdjacentHTML('beforeend', await renderUnit(bk, bk.IDX[rd.hi])) } catch (e) { rd.hi--; rd.busy = false; toast('تعذّر تحميل ما بعده'); return }
+  const nb = $('#nextU'); if (nb) nb.textContent = rd.hi < bk.IDX.length - 1 ? bk.IDX[rd.hi + 1].t.slice(0, 40) + ' ←' : ''; rd.busy = false;
+}
+let posT = 0;
+function savePos() {
+  const r = $('#rd'); if (!r || !rd.bk) return;
+  for (const p of r.querySelectorAll('[data-o]')) { const b = p.getBoundingClientRect(); if (b.bottom > 80) { const pos = store.get('pos', {}); pos[rd.bk.id] = { u: +p.dataset.u, o: +p.dataset.o }; store.set('pos', pos); return } }
+}
+addEventListener('scroll', () => { if ($('#rd')) { if (innerHeight + scrollY > document.body.scrollHeight - 900) appendNext(); clearTimeout(posT); posT = setTimeout(savePos, 600) } }, { passive: true });
+function paraTap(ev) {
+  if (auto.on) { auto.toggle(); return }
+  const cb = ev.target.closest('[data-cmp]'); if (cb) { const e = rd.bk.BYU.get(+cb.dataset.cmp); CMP.name = shortName(e.t); CMP.from = rd.bk.id; CMP.mode = 'person'; CMP.res = null; go('compare'); return }
+  const p = ev.target.closest('[data-o]'); if (!p || ev.target.closest('.acts')) return;
+  const nx = p.nextElementSibling; if (nx && nx.classList.contains('acts')) { nx.remove(); return }
+  document.querySelectorAll('#rd .acts').forEach(a => a.remove());
+  const it = { b: rd.bk.id, c: +p.dataset.c, o: +p.dataset.o, u: +p.dataset.u, pg: +p.dataset.pg, v: +p.dataset.v, x: p.textContent.replace(/\[(ج[٠-٩]+ )?ص[٠-٩]+\]$/, '') };
+  p.insertAdjacentHTML('afterend', `<div class="acts"><button data-a="copy">نسخ</button><button data-a="share">مشاركة</button><button data-a="fav">${isFav(it.b, it.c, it.o) ? '★ في المفضلة' : '☆ مفضلة'}</button></div>`);
+  p.nextElementSibling.onclick = e => { const a = e.target.dataset.a; if (a === 'copy') copyT(withRef(it)); if (a === 'share') shareT(withRef(it)); if (a === 'fav') { togFav(it); e.target.textContent = isFav(it.b, it.c, it.o) ? '★ في المفضلة' : '☆ مفضلة' } };
+}
+function shortName(t) { return t.replace(/[،,(\[].*$/, '').split(/\s+/).filter(Boolean).slice(0, 5).join(' ') }
+
+/* ===== البحث في الكتاب ===== */
+function stabs(bk, cur) { return `<nav class="stabs"><button data-go="b-${bk.id}-topics" ${cur === 'topics' ? 'aria-current="page"' : ''}>الموضوعات</button><button data-go="b-${bk.id}-search" ${cur === 'search' ? 'aria-current="page"' : ''}>البحث في الكتاب</button></nav>` }
+document.addEventListener('click', e => { const b = e.target.closest('.stabs [data-go]'); if (b) { e.stopPropagation(); go(b.dataset.go) } }, true);
+const SR = {};
+V.search = bk => {
+  setTitle('البحث في الكتاب', bk.m.s || bk.m.t);
+  const st = store.get('srch', { m: 'all' }); const S = SR[bk.id] || (SR[bk.id] = { res: [], q: '' });
+  M.innerHTML = `${stabs(bk, 'search')}<p class="lead">في نص «${esc(bk.m.s || bk.m.t)}» كله، دون اعتبار للتشكيل والهمزات والتاء المربوطة. تظهر النتائج أولًا بأول.</p>
+  <form id="sf"><div class="row"><input type="search" id="sq" placeholder="اكتب كلمة أو أكثر…" enterkeyhint="search" value="${esc(S.q)}"><button class="more" style="margin:0" id="sgo">ابحث</button></div>
+  <div class="row"><select id="sm" aria-label="طريقة البحث"><option value="all">كل الكلمات (في أي ترتيب)</option><option value="phrase">العبارة كما هي</option></select></div></form>
+  <p class="lead" id="sp" aria-live="polite">${esc(S.st || '')}</p><div id="box"></div>`;
+  $('#sm').value = st.m;
+  const show = () => { if ($('#box')) pagedCards($('#box'), S.res, S.q) };
+  if (S.res.length) show();
+  $('#sf').onsubmit = async e => {
+    e.preventDefault(); const raw = $('#sq').value.trim(); if (norm(raw).replace(/\s/g, '').length < 2) { $('#sp').textContent = 'اكتب حرفين على الأقل.'; return }
+    const m = $('#sm').value; store.set('srch', { m }); S.res = []; S.q = raw; show(); let shown = 0, fails = 0;
+    const st2 = t => { S.st = t; const p = $('#sp'); if (p) p.textContent = t };
+    const d = await scan(bk, { msg: { q: raw, mode: m } }, d => {
+      if (d.type === 'progress') st2(`يبحث… وجد ${AN(S.res.length)}`);
+      else if (d.type === 'hits') { for (const [c, o, x, pg] of d.hits) S.res.push({ b: bk.id, c, o, x, pg, u: unitAt(bk, c, o) }); if (shown < 40) { show(); shown = S.res.length } }
+      else if (d.type === 'fail') fails++;
+    });
+    st2((S.res.length ? `${AN(S.res.length)} نتيجة${d.capped ? ' (الحد الأقصى؛ ضيّق البحث)' : ''}` : 'لا نتائج.') + (fails ? ' — تعذّر تحميل بعض أقسام الكتاب، فتحقق من الاتصال وأعد البحث.' : ''));
+    show();
+  };
+};
+
+/* ===== الموضوعات ===== */
+const TOPICS = [
+ ['طلب العلم والرحلة فيه', ['رحل في طلب', 'الرحلة في طلب', 'رحلته', 'ارتحل', 'طلب العلم', 'طلب الحديث', 'رحل إلى', 'سمع بمصر', 'سمع بالشام', 'سمع ببغداد', 'سمع بمكة', 'سمع بأصبهان', 'سمع بنيسابور'], 1],
+ ['الحفظ وقوة الذاكرة', ['يحفظ', 'الحفظ', 'حافظا', 'أحفظ', 'من حفظه', 'آية في الحفظ', 'ألف ألف حديث', 'مائة ألف حديث', 'سيال الذهن', 'الذكاء', 'ذكيا', 'لا ينسى'], 2],
+ ['التصنيف والكتب والخط', ['صنف', 'التصانيف', 'تصانيف', 'مصنفات', 'ألف كتاب', 'كتبه', 'دفن كتبه', 'أحرق كتبه', 'غسل كتبه', 'وراق', 'الوراقة', 'بخطه', 'نسخ'], 2],
+ ['الزهد والعبادة', ['الزهد', 'زاهدا', 'العبادة', 'عابدا', 'قيام الليل', 'يقوم الليل', 'صام الدهر', 'يبكي', 'بكى حتى', 'الورع', 'ورعا', 'الخشية', 'خشية الله'], 2],
+ ['الكرم والجود والسخاء', ['الكرم', 'كريما', 'جوادا', 'الجود', 'سخيا', 'السخاء', 'أنفق', 'وهب له', 'أعطاه', 'ألف دينار', 'آلاف درهم', 'يطعم الطعام', 'أطعم'], 2],
+ ['الحلم والعفو وكظم الغيظ', ['الحلم', 'حليما', 'عفا عنه', 'العفو', 'كظم', 'الغيظ', 'صفح', 'لم يغضب', 'لا يغضب'], 1],
+ ['التواضع وذم الكبر', ['التواضع', 'متواضعا', 'تواضع', 'الكبر', 'يتكبر', 'العجب'], 1],
+ ['المحن والابتلاء والصبر', ['المحنة', 'امتحن', 'حبس', 'سجن', 'ضرب بالسياط', 'جلد', 'قيد', 'الصبر', 'صبر على', 'ابتلي'], 2],
+ ['العلماء والسلاطين والولاة', ['السلطان', 'دخل على الخليفة', 'دخل على الأمير', 'الولاة', 'جوائز', 'جائزة', 'لا يأتي السلطان', 'باب السلطان', 'عرض عليه القضاء', 'أبى أن يلي', 'امتنع من القضاء'], 2],
+ ['القضاء والقضاة', ['ولي القضاء', 'القاضي', 'قاضي القضاة', 'القضاء', 'حكم بين', 'عزل عن القضاء'], 2],
+ ['الأمر بالمعروف والنهي عن المنكر', ['الأمر بالمعروف', 'بالمعروف', 'النهي عن المنكر', 'أنكر عليه', 'قوالا بالحق', 'لومة لائم', 'أمارا بالمعروف'], 1],
+ ['الجهاد والرباط والشجاعة', ['الجهاد', 'غزا', 'الغزو', 'الرباط', 'رابط', 'الثغر', 'الثغور', 'الشجاعة', 'شجاعا', 'بطلا', 'فارسا'], 2],
+ ['الكرامات وإجابة الدعاء', ['كرامة', 'كرامات', 'مجاب الدعوة', 'مستجاب الدعوة', 'مجاب الدعاء', 'دعا عليه', 'فاستجيب', 'دعوته مستجابة'], 1],
+ ['الرؤى والمنامات', ['في المنام', 'في النوم', 'رؤيا', 'في منامه', 'ما فعل الله بك', 'رأيته في النوم', 'رأيت النبي'], 1],
+ ['أحوالهم عند الموت وآخر كلماتهم', ['عند الموت', 'حضرته الوفاة', 'احتضر', 'عند موته', 'مرض موته', 'لما حضرته', 'آخر ما تكلم', 'وهو يجود بنفسه', 'الاحتضار'], 1],
+ ['الوصايا والمواعظ', ['أوصني', 'أوصى', 'وصيته', 'عظني', 'موعظة', 'يعظ', 'وعظه'], 1],
+ ['بر الوالدين', ['بر أمه', 'برا بأمه', 'بارا بأمه', 'بارا بوالديه', 'بر الوالدين', 'بر والدته', 'بر أبيه', 'برا بوالديه'], 1],
+ ['الشعر والأدب', ['أنشد', 'أنشدنا', 'أنشدني', 'شاعر', 'الشعر', 'قصيدة', 'ديوان', 'أديبا'], 2],
+ ['التجارة والكسب والصناعات', ['التجارة', 'تاجرا', 'يتجر', 'بزازا', 'الكسب', 'كسب يده', 'من كسبه', 'يبيع', 'حانوت', 'صنعته'], 2],
+ ['الطب والأطباء', ['الطب', 'طبيبا', 'طبيب', 'الأطباء', 'داوى', 'العلاج', 'الدواء'], 2],
+ ['الفتن والحروب بين المسلمين', ['الفتنة', 'الفتن', 'وقعة الجمل', 'صفين', 'وقعة الحرة', 'يوم الحرة', 'دير الجماجم', 'اعتزل الفتنة'], 1],
+ ['البدع والفرق', ['البدعة', 'مبتدع', 'الجهمية', 'المعتزلة', 'الرافضة', 'الخوارج', 'القدرية', 'المرجئة', 'خلق القرآن', 'أهل الأهواء'], 1],
+ ['التوبة والرجوع إلى الله', ['التوبة', 'تاب', 'تائبا', 'أقلع', 'رجع عن', 'الرجاء'], 2],
+ ['اتباع السنة ولزومها', ['اتباع السنة', 'متبعا', 'صاحب سنة', 'لزوم السنة', 'متبعا للسنة', 'الاتباع', 'الأثر', 'أهل الحديث'], 2],
+ ['علو الإسناد وأخبار الرواية', ['علو الإسناد', 'عالي الإسناد', 'العالي', 'انتهى إليه علو', 'رحل إليه', 'تفرد', 'ازدحم عليه', 'سمع منه خلق'], 1],
+ ['المدارس والأوقاف ودور الحديث', ['المدرسة', 'المدارس', 'دار الحديث', 'الخانقاه', 'وقف كتبه', 'أوقف', 'درس بالمدرسة'], 1],
+ ['الحياء والأدب والوقار', ['الحياء', 'حييا', 'لا يضحك', 'وقار', 'الوقار', 'هيبة', 'مهيبا'], 1],
+ ['الفقر والقناعة والعفاف', ['الفقر', 'فقيرا', 'القناعة', 'العفاف', 'الكفاف', 'ضيق', 'لم يسأل أحدا', 'يقتات'], 2],
+ ['الحج والسفر والمجاورة', ['حج', 'حجة', 'المجاورة', 'جاور بمكة', 'الحرمين', 'سافر', 'غريبا'], 2],
+ ['رمضان وختم القرآن', ['رمضان', 'ختمة', 'ختم القرآن', 'يختم', 'التراويح', 'الاعتكاف', 'اعتكف'], 1],
+];
+function mkTerms(name) {
+  const t = TOPICS.find(x => norm(x[0]).includes(norm(name)) || norm(name).includes(norm(x[0].split(' ')[0])));
+  if (t) return { terms: t[1].slice(), min: t[2] };
+  const ws = norm(name).split(/[\s،,]+/).filter(w => w.length > 1 && !['في', 'من', 'على', 'عن', 'الي', 'و'].includes(w));
+  const out = new Set(); for (const w of ws) { out.add(w); if (w.startsWith('ال') && w.length > 4) out.add(w.slice(2)) }
+  return { terms: [...out], min: 1 };
+}
+function topicEditor(T, onRun) {
+  const mine = store.get('topics', []);
+  const html = `<form id="tf"><div class="row"><input type="search" id="tn" placeholder="مثال: طلب العلم، الكرم، بر الوالدين، خلق القرآن…" enterkeyhint="go" value="${esc(T.cur ? T.cur.name : '')}"><button class="more" style="margin:0">اجلب</button></div></form>
+  <div id="ted" ${T.cur ? '' : 'hidden'}><p class="lead" style="margin:4px 0">الألفاظ التي يُبحث بها (احذف ما لا يناسب أو أضف):</p><div class="tterms" id="tt"></div>
+   <div class="row"><input type="search" id="tadd" placeholder="أضف لفظًا أو عبارة…"><button class="chip" id="taddB" type="button">إضافة</button></div>
+   <div class="row"><select id="tmin" aria-label="شرط الصلة"><option value="1">يكفي لفظ واحد</option><option value="2">لفظان على الأقل (أدق)</option><option value="3">ثلاثة ألفاظ على الأقل</option></select>
+   <button class="chip" id="tsave" type="button">حفظ في موضوعاتي</button></div></div>
+  ${mine.length ? `<div class="grp">موضوعاتي</div><div class="chips" id="tmine">${mine.map((t, i) => `<button class="chip" data-m="${i}">${esc(t.name)}</button>`).join('')}<button class="chip" id="tedit">تعديل…</button></div>` : ''}
+  <details ${T.cur ? '' : 'open'}><summary class="grp">موضوعات جاهزة</summary><div class="chips" id="tready">${TOPICS.map((t, i) => `<button class="chip" data-r="${i}">${esc(t[0])}</button>`).join('')}</div></details>`;
+  const bind = () => {
+    const setCur = (name, terms, min) => { T.cur = { name, terms, min: min || 1 }; $('#tn').value = name; $('#ted').hidden = false; $('#tmin').value = String(T.cur.min); drawTerms() };
+    const drawTerms = () => { $('#tt').innerHTML = T.cur.terms.map((w, i) => `<span>${esc(w)}<button data-x="${i}" type="button" aria-label="حذف">✕</button></span>`).join('') };
+    $('#tt').onclick = e => { const b = e.target.closest('[data-x]'); if (b) { T.cur.terms.splice(+b.dataset.x, 1); drawTerms() } };
+    const add = () => { const v = $('#tadd').value.split(/[،,]/).map(x => x.trim()).filter(Boolean); if (v.length && T.cur) { T.cur.terms.push(...v); $('#tadd').value = ''; drawTerms() } };
+    $('#taddB').onclick = add; $('#tadd').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add() } };
+    $('#tmin').onchange = () => { if (T.cur) T.cur.min = +$('#tmin').value };
+    $('#tf').onsubmit = e => { e.preventDefault(); const n = $('#tn').value.trim(); if (!n) return; if (!T.cur || T.cur.name !== n) { const r = mkTerms(n); setCur(n, r.terms, r.min) } onRun() };
+    $('#tready').onclick = e => { const b = e.target.closest('[data-r]'); if (!b) return; const t = TOPICS[+b.dataset.r]; setCur(t[0], t[1].slice(), t[2]); onRun() };
+    const tm = $('#tmine'); if (tm) tm.onclick = e => {
+      if (e.target.id === 'tedit') { const m = store.get('topics', []); tm.innerHTML = m.map((t, i) => `<button class="chip" data-del="${i}">✕ ${esc(t.name)}</button>`).join('') + '<button class="chip" id="tdone">تم</button>'; return }
+      if (e.target.id === 'tdone') { route(); return }
+      const d = e.target.closest('[data-del]'); if (d) { const m = store.get('topics', []); m.splice(+d.dataset.del, 1); store.set('topics', m); route(); return }
+      const b = e.target.closest('[data-m]'); if (!b) return; const t = store.get('topics', [])[+b.dataset.m]; setCur(t.name, t.terms.slice(), t.min); onRun() };
+    $('#tsave').onclick = () => { if (!T.cur) return; T.cur.name = $('#tn').value.trim() || T.cur.name; T.cur.min = +$('#tmin').value; const m = store.get('topics', []).filter(t => t.name !== T.cur.name); m.unshift({ name: T.cur.name, terms: T.cur.terms, min: T.cur.min }); store.set('topics', m.slice(0, 60)); toast('حُفظ في موضوعاتي') };
+    if (T.cur) { $('#tmin').value = String(T.cur.min); drawTerms() }
+  };
+  return { html, bind };
+}
+const TP = {};
+V.topics = bk => {
+  setTitle('الموضوعات', bk.m.s || bk.m.t);
+  const T = TP[bk.id] || (TP[bk.id] = { cur: null, res: [], st: '' });
+  const ed = topicEditor(T, () => runTopic(bk, T));
+  M.innerHTML = `${stabs(bk, 'topics')}<p class="lead">اختر موضوعًا أو بابًا، أو اكتب موضوعًا تقترحه، فيُجمع ما يتعلق به من «${esc(bk.m.s || bk.m.t)}» مرتبًا بقوة الصلة.</p>${ed.html}
+  <p class="lead" id="tp" aria-live="polite">${esc(T.st)}</p><div class="row" id="tfr" ${T.res.length ? '' : 'hidden'}><input type="search" id="tflt" placeholder="تصفية النتائج بكلمة…"></div><div id="tbox"></div>`;
+  ed.bind();
+  const show = () => { if (!$('#tbox')) return; const q = norm($('#tflt').value.trim()); pagedCards($('#tbox'), q ? T.res.filter(it => norm(it.x).includes(q)) : T.res, T.cur ? T.cur.terms : '', { trim: true }) };
+  $('#tflt').oninput = show; T.show = show; if (T.res.length) show();
+};
+async function runTopic(bk, T) {
+  if (!T.cur || !T.cur.terms.length) { toast('أضف لفظًا واحدًا على الأقل'); return }
+  T.res = []; const st = t => { T.st = t; const p = $('#tp'); if (p) p.textContent = t }; let fails = 0;
+  const res = [];
+  const d = await scan(bk, { limit: 4000, msg: { q: '', mode: 'topic', terms: T.cur.terms, min: T.cur.min } }, d => {
+    if (d.type === 'progress') st(`يجمع «${T.cur.name}»… وجد ${AN(res.length)}`);
+    else if (d.type === 'hits') for (const [c, o, x, pg, s] of d.hits) res.push({ b: bk.id, c, o, x, pg, s, u: unitAt(bk, c, o) });
+    else if (d.type === 'fail') fails++;
+  });
+  res.sort((a, b) => b.s - a.s || a.c - b.c || a.o - b.o); T.res = res;
+  st((res.length ? `«${T.cur.name}»: ${AN(res.length)} نصًّا${d.capped ? ' (الحد الأقصى؛ ارفع شرط الصلة)' : ''}، مرتبة بقوة الصلة.` : 'لا نتائج. جرّب ألفاظًا أخرى أو شرط صلة أخف.') + (fails ? ' تعذّر تحميل بعض أقسام الكتاب.' : ''));
+  const f = $('#tfr'); if (f) f.hidden = !res.length; const dt = document.querySelector('#main details'); if (dt) dt.open = false; if (T.show && $('#tbox')) { T.show(); const tp = $('#tp'); (tp || $('#tbox')).scrollIntoView({ block: 'start' }) }
+}
+
+/* ===== المقارنات ===== */
+const CMP = { mode: 'topic', name: '', from: 'siyar', T: { cur: null }, books: null, res: null, st: '' };
+V.compare = () => {
+  setTitle('المقارنات');
+  if (!CMP.books) CMP.books = META.map(m => m.id);
+  CMP.books = CMP.books.filter(id => metaOf(id));
+  M.innerHTML = `<h2 class="sec">المقارنات</h2><p class="lead">قارن موضوعًا أو مسألة أو ترجمة علمٍ بين كتب مكتبتك. يقترح التطبيق كل كتبك، وتختار منها ما تشاء، ولك أن تضيف كتبًا أخرى من «مقروء جديد».</p>
+  <nav class="stabs"><button id="mTopic" ${CMP.mode === 'topic' ? 'aria-current="page"' : ''}>موضوع أو مسألة</button><button id="mPerson" ${CMP.mode === 'person' ? 'aria-current="page"' : ''}>ترجمة علم</button></nav>
+  <div class="grp">الكتب المقارَن بينها</div><div class="chips" id="cbks">${META.map(m => `<label class="ck"><input type="checkbox" value="${m.id}" ${CMP.books.includes(m.id) ? 'checked' : ''}>${esc(m.s || m.t)}</label>`).join('')}<button class="chip" data-go="add">+ كتاب آخر</button></div>
+  <div id="cin"></div><p class="lead" id="cst" aria-live="polite">${esc(CMP.st)}</p><div class="pbar" id="cpb" hidden><i></i></div><div id="cout"></div>`;
+  $('#mTopic').onclick = () => { CMP.mode = 'topic'; CMP.res = null; CMP.st = ''; V.compare() };
+  $('#mPerson').onclick = () => { CMP.mode = 'person'; CMP.res = null; CMP.st = ''; V.compare() };
+  $('#cbks').onchange = () => { CMP.books = [...document.querySelectorAll('#cbks input:checked')].map(x => x.value) };
+  $('#cbks').onclick = e => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go) };
+  if (CMP.mode === 'person') {
+    $('#cin').innerHTML = `<form id="pf"><div class="row"><input type="search" id="pn" placeholder="اسم العلم، مثل: مالك بن أنس، الحسن البصري…" value="${esc(CMP.name)}"><button class="more" style="margin:0">قارن</button></div></form>
+     <p class="note">يبحث في عناوين التراجم في كل كتاب، فيعرض ترجمة العلم في كل منها، فتعاينها أو تفتحها في موضعها.</p>`;
+    $('#pf').onsubmit = e => { e.preventDefault(); CMP.name = $('#pn').value.trim(); runPerson() };
+    if (CMP.res && CMP.res.kind === 'person') drawPerson(); else if (CMP.name) runPerson();
+  } else {
+    const ed = topicEditor(CMP.T, runCompare);
+    $('#cin').innerHTML = ed.html + `<p class="note">أول مقارنة تحمّل نصوص الكتب المختارة كاملة، ثم تُحفظ في جهازك فتصير أسرع.</p>`; ed.bind();
+    if (CMP.res && CMP.res.kind === 'topic') drawCompare();
+  }
+};
+async function runPerson() {
+  const q = norm(CMP.name).replace(/[،,]/g, ' ').replace(/\s+/g, ' ').trim(); if (q.length < 3) { toast('اكتب الاسم'); return }
+  const toks = q.split(' ').filter(Boolean);
+  const out = []; $('#cst').textContent = 'يبحث في فهارس الكتب…';
+  for (const id of CMP.books) {
+    let bk; try { bk = await loadBook(id) } catch (e) { out.push({ id, err: 1, hits: [], heads: [] }); continue }
+    const all = bk.BIOS.filter(e => toks.every(t => e.nt.includes(t))); const exact = all.filter(e => e.nt.includes(q));
+    const hits = (exact.length ? exact : all)
+      .map(e => { const k = e.nt.indexOf(q); return { e, s: (k >= 0 ? 10 - Math.min(k, 40) / 8 : 0) + (e.nt.startsWith(toks[0]) ? 2 : 0) - e.nt.length / 300 } })
+      .sort((a, b) => b.s - a.s).slice(0, 8).map(x => x.e);
+    const heads = hits.length ? [] : bk.HEADS.filter(e => toks.every(t => norm(e.t).includes(t))).slice(0, 5);
+    out.push({ id, hits, heads });
+  }
+  CMP.res = { kind: 'person', out }; CMP.st = `ترجمة «${CMP.name}» وُجدت في ${AN(out.filter(x => x.hits.length || x.heads.length).length)} من ${AN(out.length)} كتب.`;
+  const s = $('#cst'); if (s) s.textContent = CMP.st; drawPerson();
+}
+function drawPerson() {
+  const box = $('#cout'); if (!box) return;
+  box.innerHTML = CMP.res.out.map(r => { const bk = L.get(r.id); const m = metaOf(r.id); const list = r.hits.length ? r.hits : r.heads;
+    return `<section class="cbook"><h3>${esc(m ? m.t : r.id)}</h3>${list.length ? list.map(e => `<div class="card"><div class="src"><button data-ob="${r.id}" data-u="${e.i}">${esc(e.t)}</button><span>${esc(refTxt(bk, e.i))}</span></div><div class="tx" id="pv-${r.id}-${e.i}"></div><div class="acts"><button data-pv="${r.id}" data-u="${e.i}">معاينة</button><button data-ob="${r.id}" data-u="${e.i}">افتح الترجمة ←</button></div></div>`).join('') : `<p class="lead">${r.err ? 'تعذّر فتح الكتاب.' : 'لم تُوجد له ترجمة باسم مطابق في هذا الكتاب. جرّب صيغة أقصر للاسم.'}</p>`}</section>` }).join('');
+  box.onclick = async ev => {
+    const ob = ev.target.closest('[data-ob]'); if (ob) { go(`b-${ob.dataset.ob}-u-${ob.dataset.u}`); return }
+    const pv = ev.target.closest('[data-pv]'); if (!pv) return;
+    const bk = L.get(pv.dataset.pv), e = bk.BYU.get(+pv.dataset.u); const el = document.getElementById(`pv-${bk.id}-${e.i}`);
+    if (el.innerHTML) { el.innerHTML = ''; pv.textContent = 'معاينة'; return } el.textContent = '…';
+    try { const arr = await chunk(bk, e.c); const ps = []; for (let o = e.f; o < Math.min(e.l, e.f + 4); o++) ps.push(arr[o][0]); let t = ps.join(' ¶ '); if (t.length > 1400) t = t.slice(0, 1400) + ' …'; el.innerHTML = fmt(t).replace(/ ¶ /g, '<br>'); pv.textContent = 'إخفاء المعاينة' } catch (x) { el.textContent = 'تعذّر التحميل' }
+  };
+}
+async function runCompare() {
+  const T = CMP.T; if (!T.cur || !T.cur.terms.length) { toast('اختر موضوعًا أو اكتب ألفاظه'); return }
+  if (!CMP.books.length) { toast('اختر كتابًا واحدًا على الأقل'); return }
+  const out = []; const pb = $('#cpb'); if (pb) pb.hidden = false; const st = t => { CMP.st = t; const s = $('#cst'); if (s) s.textContent = t };
+  let done = 0; const total = CMP.books.length;
+  for (const id of CMP.books) {
+    const m = metaOf(id); let bk; try { bk = await loadBook(id) } catch (e) { out.push({ id, res: [], err: 1 }); done++; continue }
+    const res = [];
+    await scan(bk, { limit: 3000, msg: { q: '', mode: 'topic', terms: T.cur.terms, min: T.cur.min } }, d => {
+      if (d.type === 'progress') { st(`يقارن «${T.cur.name}» في ${m.s || m.t}… (${AN(done + 1)} من ${AN(total)})`); const i = $('#cpb i'); if (i) i.style.width = ((done + (d.c + 1) / bk.chunks) / total * 100) + '%' }
+      else if (d.type === 'hits') for (const [c, o, x, pg, s] of d.hits) res.push({ b: id, c, o, x, pg, s, u: unitAt(bk, c, o) });
+    });
+    res.sort((a, b) => b.s - a.s || a.c - b.c || a.o - b.o);
+    out.push({ id, res }); done++;
+  }
+  const pb2 = $('#cpb'); if (pb2) pb2.hidden = true;
+  CMP.res = { kind: 'topic', out, name: T.cur.name, terms: T.cur.terms.slice(), tab: out[0] && out[0].id };
+  st(`«${T.cur.name}» في ${AN(out.length)} كتب، والنصوص في كل كتاب مرتبة بقوة الصلة.`); drawCompare(); const dt = document.querySelector('#cin details'); if (dt) dt.open = false; const cs = $('#cst'); if (cs) cs.scrollIntoView({ block: 'start' });
+}
+function drawCompare() {
+  const box = $('#cout'); if (!box) return; const R = CMP.res; const max = Math.max(1, ...R.out.map(r => r.res.length));
+  box.innerHTML = `<div class="bars">${R.out.map(r => { const m = metaOf(r.id); return `<div><span>${esc(m ? (m.s || m.t) : r.id)}</span><i style="width:${r.res.length / max * 100}%"></i><small>${AN(r.res.length)}</small></div>` }).join('')}</div>
+  <div class="chips" id="ctabs">${R.out.map(r => { const m = metaOf(r.id); return `<button class="chip" data-t="${r.id}" aria-pressed="${r.id === R.tab}">${esc(m ? (m.s || m.t) : r.id)} <small>${AN(r.res.length)}</small></button>` }).join('')}</div><div id="cres"></div>`;
+  const show = () => { const r = R.out.find(x => x.id === R.tab); pagedCards($('#cres'), r ? r.res : [], R.terms, { trim: true, empty: r && r.err ? 'تعذّر فتح الكتاب.' : 'لا نصوص في هذا الكتاب بهذه الألفاظ.' }) };
+  $('#ctabs').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; R.tab = b.dataset.t; document.querySelectorAll('#ctabs .chip').forEach(x => x.setAttribute('aria-pressed', x.dataset.t === R.tab)); show() };
+  show();
+}
+
+/* ===== مقروء جديد ===== */
+let CAT = null; const IMP = { busy: false };
+V.add = () => {
+  setTitle('مقروء جديد');
+  M.innerHTML = `<h2 class="sec">مقروء جديد</h2><p class="lead">أضف كتابًا إلى مقروءاتك ليصير له ما لغيره: قراءة متواصلة، وموضوعات، ومقارنات. يُحفظ في جهازك ويُقرأ بلا اتصال.</p>
+  <nav class="stabs"><button id="aCat" aria-current="page">من الفهرس المفتوح</button><button id="aFile">من ملف عندك</button></nav><div id="abox"></div>
+  <p class="lead" id="ist" aria-live="polite"></p><div class="pbar" id="ipb" hidden><i></i></div>`;
+  const cat = async () => {
+    $('#aCat').setAttribute('aria-current', 'page'); $('#aFile').removeAttribute('aria-current');
+    $('#abox').innerHTML = `<p class="note">فهرس مشروع OpenITI المفتوح: أكثر من ثمانية آلاف كتاب من التراث العربي، أكثرها من نسخ المكتبة الشاملة ونحوها.</p><div class="row"><input type="search" id="cq" placeholder="ابحث بعنوان الكتاب أو اسم المؤلف…"></div><ul class="list" id="cl"><li class="lead">يجري تحميل الفهرس…</li></ul>`;
+    try { CAT = CAT || await fetchJSON('catalog.json') } catch (e) { $('#cl').innerHTML = '<li class="lead">تعذّر تحميل الفهرس. تحقق من الاتصال.</li>'; return }
+    CAT.forEach(r => r.n2 = r.n2 || norm(r[0] + ' ' + r[1]));
+    const draw = () => { const q = norm($('#cq').value.trim()); const toks = q.split(/\s+/).filter(Boolean);
+      const hits = toks.length ? CAT.filter(r => toks.every(t => r.n2.includes(t))).slice(0, 80) : [];
+      $('#cl').innerHTML = hits.length ? hits.map(r => `<li><div style="padding:10px 4px"><b class="nm" style="display:block;font-size:max(21px,calc(var(--fs) * .92))">${esc(r[0])}</b><span class="meta" style="display:block;color:var(--mut);font-size:max(16px,calc(var(--fs) * .7))">${esc(r[1])}${r[2] ? ' (ت ' + AN(r[2]) + 'هـ)' : ''} — نحو ${AN(Math.max(0.1, r[4] * 2 / 1048576).toFixed(1))} م.ب${r[5] ? ' — ' + esc(r[5]) : ''}</span><button class="chip" data-add="${CAT.indexOf(r)}">أضف إلى مقروءاتي</button></div></li>`).join('') : `<li class="lead">${toks.length ? 'لا نتائج.' : 'اكتب عنوانًا أو مؤلفًا، مثل: المغني، تهذيب الكمال، ابن رجب.'}</li>`;
+    };
+    $('#cq').oninput = draw; draw();
+    $('#cl').onclick = e => { const b = e.target.closest('[data-add]'); if (!b) return; const r = CAT[+b.dataset.add]; startImport({ t: r[0], a: r[1], d: r[2], ed: r[5], src: 'مشروع OpenITI', url: 'https://raw.githubusercontent.com/OpenITI/' + r[3] }) };
+  };
+  const file = () => {
+    $('#aFile').setAttribute('aria-current', 'page'); $('#aCat').removeAttribute('aria-current');
+    $('#abox').innerHTML = `<p class="note">ملف نصي (.txt أو .md) أو نص من OpenITI. تُعرف العناوين بأسطر تبدأ بـ«باب» أو «فصل» أو «كتاب» أو «ذكر» أو بعلامة #، وكل سطر غيرها فقرة.</p>
+    <label class="fld">عنوان الكتاب<input id="ft"></label><label class="fld">المؤلف<input id="fa"></label><label class="fld">الطبعة أو المصدر (اختياري)<input id="fe"></label>
+    <div class="row"><input type="file" id="ff" accept=".txt,.md,.markdown,text/plain"><button class="more" style="margin:0" id="fgo">أضف</button></div>`;
+    $('#fgo').onclick = () => { const f = $('#ff').files[0]; if (!f) { toast('اختر الملف'); return } startImport({ t: $('#ft').value.trim() || f.name.replace(/\.\w+$/, ''), a: $('#fa').value.trim() || '—', ed: $('#fe').value.trim(), src: 'ملف من جهازك', file: f }) };
+  };
+  $('#aCat').onclick = cat; $('#aFile').onclick = file; cat();
+};
+function startImport(info) {
+  if (IMP.busy) { toast('انتظر انتهاء الإضافة الجارية'); return }
+  let w; try { w = new Worker('import-worker.js') } catch (e) { toast('متصفحك لا يدعم الإضافة'); return }
+  IMP.busy = true; const id = 'u' + Date.now().toString(36); const st = t => { const s = $('#ist'); if (s) s.textContent = t };
+  const pb = $('#ipb'); if (pb) pb.hidden = false; st(`يجلب «${info.t}»…`); toast('بدأت الإضافة');
+  w.onmessage = async ({ data: d }) => {
+    if (d.type === 'progress') { const i = $('#ipb i'); if (i && d.total) i.style.width = (d.got / d.total * 100) + '%'; st(`يجلب «${info.t}»… ${AN((d.got / 1048576).toFixed(1))} م.ب`) }
+    else if (d.type === 'stage') st(d.msg);
+    else if (d.type === 'error') { IMP.busy = false; st('تعذّرت الإضافة: ' + d.msg); w.terminate() }
+    else if (d.type === 'done') {
+      IMP.busy = false; w.terminate();
+      const m = { id, t: info.t, a: info.a, d: info.d || 0, ed: info.ed || '', src: info.src, base: 'idb:' + id, chunks: d.chunks, user: 1 };
+      const mb = myBooks(); mb.push(m); store.set('mybooks', mb); await loadMeta();
+      if (CMP.books && !CMP.books.includes(id)) CMP.books.push(id);
+      st(`أُضيف «${info.t}»: ${AN(d.units)} بابًا وترجمة، و${AN(d.paras)} فقرة.`); toast('أُضيف الكتاب إلى مقروءاتك'); go('b-' + id);
+    }
+  };
+  w.postMessage({ id, url: info.url, file: info.file });
+}
+
+/* ===== المفضلة وعن التطبيق ===== */
+V.fav = async () => {
+  setTitle('المفضلة');
+  for (const id of new Set(FAV.map(f => f.b))) { try { await loadBook(id) } catch (e) { } }
+  M.innerHTML = `<h2 class="sec">المفضلة</h2><p class="lead">${FAV.length ? 'محفوظة في هذا الجهاز.' : 'لم تحفظ شيئًا بعد. اضغط «☆ مفضلة» تحت أي نص.'}</p><div id="box"></div>`;
+  pagedCards($('#box'), FAV, '', { showBook: true });
+};
+V.about = async () => {
+  setTitle('عن التطبيق');
+  let cfg = {}; try { cfg = await fetchJSON('config.json') } catch (e) { }
+  M.innerHTML = `<h2 class="sec">عن التطبيق</h2><div class="reader">
+  <p><b>مقروءات — جرد وتكنيش:</b> مكتبة لقراءة كتب التراث قراءة متواصلة منسقة، وجمع موضوعاتها، والمقارنة بينها في الموضوعات والمسائل والتراجم. والتكنيش من الكُنّاشة: جمع الفوائد وتقييدها.</p>
+  <p><b>الكتب ونصوصها:</b></p>${META.map(m => `<p>• <b>${esc(m.t)}</b> لـ${esc(m.a)}: ${esc(m.ed || '')}${m.src ? '، عن ' + esc(m.src) : ''}.</p>`).join('')}
+  <p>النصوص بلا تشكيل، وحُذفت الحواشي وأرقامها. والأقسام الموضوعية والمقارنات مستخرجة آليًّا بالألفاظ، فقد يفوتها نص أو يدخلها ما ليس منها؛ والأصل الرجوع إلى الموضع بزر «في موضعه».</p>
+  <p><b>الإصدار:</b> ${APPV} <button class="chip" id="updB">تحقق من التحديث</button></p>
+  ${cfg.contact ? `<p><b>للمراسلة والاستدراكات والاقتراحات:</b> <a href="mailto:${esc(cfg.contact)}">${esc(cfg.contact)}</a> (${esc(cfg.contact)})</p>` : ''}</div>`;
+  $('#updB').onclick = forceUpdate;
+};
+
+/* ===== أقسام «سير أعلام النبلاء» الخاصة ===== */
+const SF = {};
+function siyarFile(name) { if (!SF[name]) SF[name] = fetchJSON('data/' + name).catch(e => { delete SF[name]; throw e }); return SF[name] }
+const sItem = r => Object.assign({ b: 'siyar' }, r);
+function treeView(bk, list, title, lead, extra = '') {
+  M.innerHTML = `<h2 class="sec">${title}</h2><p class="lead">${lead}</p>${extra}<div class="tree">${list.map(e => `<button class="l${Math.min(e.lv || 2, 6)}" data-u="${e.i}">${esc(e.t || '…')}</button>`).join('')}</div>`;
+  M.onclick = ev => { const b = ev.target.closest('[data-u]'); if (b) go(`b-${bk.id}-u-${b.dataset.u}`); const g = ev.target.closest('[data-go]'); if (g) go(g.dataset.go) };
+}
+const SV = {};
+SV.sira = bk => { setTitle('السيرة النبوية', 'سير أعلام النبلاء'); const S = bk.HEADS.filter(e => e.s === 'sira'); treeView(bk, S, 'السيرة النبوية', 'على ترتيب الإمام الذهبي في أول الكتاب. اختر فصلًا لتقرأ منه متصلًا.', `<div class="row"><button class="chip" data-go="b-siyar-u-${S[0].i}">ابدأ القراءة من أولها</button><button class="chip" data-go="b-siyar-events">أحداث السيرة كما وردت في التراجم ←</button></div>`) };
+SV.khul = bk => { setTitle('الخلفاء الراشدون', 'سير أعلام النبلاء'); treeView(bk, bk.HEADS.filter(e => e.s === 'khul'), 'سير الخلفاء الراشدين', 'الخلافة الراشدة وحوادث كل سنة.') };
+SV.women = bk => V.bios(bk, true);
+SV.events = async bk => {
+  setTitle('أحداث السيرة', 'سير أعلام النبلاء');
+  const ev = await siyarFile('sira_ev.json');
+  M.innerHTML = `<h2 class="sec">أحداث السيرة في التراجم</h2><p class="lead">لكل حدث: من ذُكرت مشاركته فيه من المترجَمين، والنصوص التي وردت عنه في تراجم الصحابة والتابعين وسير الخلفاء.</p>
+  <ol class="list">${ev.map((e, i) => `<li><button class="it" data-e="${i}"><span class="n">${AN(i + 1)}</span><span class="nm">${esc(e.t)}</span><span class="meta">${AN(e.items.length)} نصًّا</span></button></li>`).join('')}</ol>`;
+  M.onclick = x => { const b = x.target.closest('[data-e]'); if (b) go('b-siyar-ev-' + b.dataset.e) };
+};
+SV.ev = async (bk, i) => {
+  const ev = (await siyarFile('sira_ev.json'))[+i]; if (!ev) return go('b-siyar-events');
+  setTitle(ev.t, 'سير أعلام النبلاء'); const items = ev.items.map(sItem);
+  M.innerHTML = `<h2 class="sec">${esc(ev.t)}</h2><p class="lead">مما ورد عن هذا الحدث أثناء التراجم.</p>
+  ${ev.pp.length ? `<details><summary class="grp">ممن ذُكر في ترجمته (${AN(ev.pp.length)})</summary><div class="chips" id="pp">${ev.pp.map(u => `<button class="chip" data-u="${u}">${esc((bk.BYU.get(u) || {}).t || '')}</button>`).join('')}</div></details>` : ''}
+  <div class="chips"><button class="chip" data-ord="s">الأقرب صلة بالحدث</button><button class="chip" data-ord="b">على ترتيب الكتاب</button></div>
+  <div class="row"><input type="search" id="flt" placeholder="تصفية النصوص بكلمة…"></div><div id="box"></div>`;
+  let ord = store.get('evord', 's');
+  const draw = () => { M.querySelectorAll('[data-ord]').forEach(b => b.setAttribute('aria-pressed', b.dataset.ord === ord)); const q = norm($('#flt').value.trim()); let its = q ? items.filter(it => norm(it.x).includes(q)) : items.slice(); if (ord === 's') its = its.sort((a, b) => b.s - a.s); pagedCards($('#box'), its, $('#flt').value) };
+  M.querySelectorAll('[data-ord]').forEach(b => b.onclick = () => { ord = b.dataset.ord; store.set('evord', ord); draw() });
+  $('#flt').oninput = draw; draw();
+  const pp = $('#pp'); if (pp) pp.onclick = x => { const b = x.target.closest('[data-u]'); if (b) go('b-siyar-u-' + b.dataset.u) };
+};
+SV.zuhd = async bk => {
+  setTitle('الزهاد والعباد', 'سير أعلام النبلاء');
+  const z = await siyarFile('zuhd.json'); const items = z.items.map(sItem); let mode = store.get('zmode', 'items');
+  M.innerHTML = `<h2 class="sec">الزهاد والعباد</h2><p class="lead">أخبار السلف الصالح في الزهد والعبادة والبكاء والورع وقيام الليل، على ترتيب الكتاب.</p>
+  <div class="chips"><button class="chip" data-m="items">الأخبار (${AN(items.length)})</button><button class="chip" data-m="bios">أعلامهم (${AN(z.bios.length)})</button></div>
+  <div class="row"><input type="search" id="flt" placeholder="ابحث في الأخبار أو الأسماء…"></div><div id="box"></div>`;
+  const draw = () => { M.querySelectorAll('[data-m]').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === mode)); const q = norm($('#flt').value.trim());
+    if (mode === 'items') pagedCards($('#box'), q ? items.filter(it => norm(it.x + ' ' + ((bk.BYU.get(it.u) || {}).t || '')).includes(q)) : items, $('#flt').value);
+    else bioList(bk, $('#box'), z.bios.map(u => bk.BYU.get(u)).filter(e => e && (!q || e.nt.includes(q)))) };
+  M.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { mode = b.dataset.m; store.set('zmode', mode); draw() });
+  $('#flt').oninput = draw; draw();
+};
+const SECTS = ['الجهمية والتجهم', 'المعتزلة والقدرية', 'الرافضة والتشيع', 'الخوارج والحرورية', 'المرجئة والإرجاء', 'الكلام والمتكلمون', 'الفلسفة والمنطق', 'الباطنية والقرامطة', 'الحلول والاتحاد وغلاة الصوفية', 'خلق القرآن والمحنة', 'البدعة عموما'];
+SV.bida = async bk => {
+  setTitle('الرد على المبتدعة', 'سير أعلام النبلاء');
+  const b0 = await siyarFile('bida.json'); const b = { q: b0.q.map(sItem), o: b0.o.map(sItem) };
+  let tier = store.get('btier', 'q'), sect = '';
+  M.innerHTML = `<h2 class="sec">الرد على المبتدعة</h2><p class="lead">تعليقات الذهبي نفسه بقوله «قلت»، وسائر النصوص والأخبار التي أوردها في الفرق والبدع وأهلها.</p>
+  <div class="chips"><button class="chip" data-t="q">تعليقات الذهبي (${AN(b.q.length)})</button><button class="chip" data-t="o">نصوص وأخبار أخرى (${AN(b.o.length)})</button></div>
+  <div class="chips" id="sc"></div><div class="row"><input type="search" id="flt" placeholder="تصفية بكلمة…"></div><div id="note"></div><div id="box"></div>`;
+  const draw = () => {
+    M.querySelectorAll('[data-t]').forEach(x => x.setAttribute('aria-pressed', x.dataset.t === tier)); const src = b[tier];
+    $('#sc').innerHTML = [['', 'الكل', src.length], ...SECTS.map(s => [s, s, src.filter(it => it.tg.includes(s)).length])].filter(x => x[2]).map(([k, t, n]) => `<button class="chip" data-s="${esc(k)}" aria-pressed="${k === sect}">${t} <small>${AN(n)}</small></button>`).join('');
+    $('#note').innerHTML = tier === 'o' ? '<p class="note">في هذا القسم كلام الذهبي وكلام غيره ممن نقل عنهم، فانظر في السياق قبل نسبة القول.</p>' : '';
+    const q = norm($('#flt').value.trim()); pagedCards($('#box'), src.filter(it => (!sect || it.tg.includes(sect)) && (!q || norm(it.x).includes(q))), $('#flt').value);
+  };
+  M.querySelectorAll('[data-t]').forEach(x => x.onclick = () => { tier = x.dataset.t; sect = ''; store.set('btier', tier); draw() });
+  $('#sc').onclick = e => { const s = e.target.closest('[data-s]'); if (s) { sect = s.dataset.s; draw() } };
+  $('#flt').oninput = draw; draw();
+};
+const QC = [['', 'الكل'], ['hadith', 'على الأحاديث والأسانيد'], ['rijal', 'في الرجال جرحًا وتعديلًا'], ['tarikh', 'في التواريخ والوفيات'], ['bida', 'في العقيدة والبدع'], ['fawaid', 'فوائد ومواعظ'], ['other', 'متفرقات']];
+SV.qult = async bk => {
+  setTitle('تعليقات الذهبي', 'سير أعلام النبلاء');
+  const q = (await siyarFile('qult.json')).map(sItem); let ct = '';
+  M.innerHTML = `<h2 class="sec">«قلتُ»: تعليقات الإمام الذهبي</h2><p class="lead">كل فقرة افتتحها الذهبي بقوله «قلت»، مع استبعاد ما كان حوارًا يرويه غيره. التبويب آلي تقريبي.</p>
+  <div class="chips" id="qc"></div><div class="row"><input type="search" id="flt" placeholder="ابحث في التعليقات…"></div><div id="box"></div>`;
+  const draw = () => { $('#qc').innerHTML = QC.map(([k, t]) => `<button class="chip" data-c="${k}" aria-pressed="${k === ct}">${t} <small>${AN(k ? q.filter(x => x.ct === k).length : q.length)}</small></button>`).join('');
+    const s = norm($('#flt').value.trim()); pagedCards($('#box'), q.filter(x => (!ct || x.ct === ct) && (!s || norm(x.x).includes(s))), $('#flt').value) };
+  $('#qc').onclick = e => { const b = e.target.closest('[data-c]'); if (b) { ct = b.dataset.c; draw() } };
+  $('#flt').oninput = draw; draw();
+};
+V.wafayat = bk => {
+  setTitle('الوفيات', bk.m.s || bk.m.t); let c = store.get('cent.' + bk.id, 1);
+  M.innerHTML = `<h2 class="sec">الوفيات على السنين</h2><p class="lead">سنة الوفاة مأخوذة من نص الترجمة (${AN(bk.BIOS.filter(b => b.d).length)} ترجمة)، فراجع الترجمة عند الحاجة.</p><div class="chips" id="cc"></div><div id="box"></div>`;
+  const draw = () => {
+    $('#cc').innerHTML = [1, 2, 3, 4, 5, 6, 7, 8].map(k => `<button class="chip" data-c="${k}" aria-pressed="${k == c}">القرن ${['', 'الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن'][k]}</button>`).join('');
+    const lo = (c - 1) * 100 + 1, hi = c * 100; const bs = bk.BIOS.filter(b => b.d >= lo && b.d <= hi).sort((a, b) => a.d - b.d || a.q - b.q);
+    let h = '', y = 0; for (const e of bs) { if (e.d !== y) { y = e.d; h += `<li class="grp">سنة ${AN(y)}هـ</li>` } h += `<li><button class="it" data-u="${e.i}"><span class="nm">${esc(e.t)}</span><span class="meta">${e.v ? 'ج' + AN(e.v) : ''}</span></button></li>` }
+    $('#box').innerHTML = `<ul class="list">${h}</ul>`;
+  };
+  $('#cc').onclick = e => { const b = e.target.closest('[data-c]'); if (b) { c = +b.dataset.c; store.set('cent.' + bk.id, c); draw() } };
+  $('#box').onclick = ev => { const b = ev.target.closest('[data-u]'); if (b) go(`b-${bk.id}-u-${b.dataset.u}`) };
+  draw();
+};
+
+/* ---------- التمرير التلقائي وحجم الخط */
+const auto = { on: false, sp: store.get('sp', 3), acc: 0, last: 0,
+  toggle() { this.on = !this.on; $('#aPlay').textContent = this.on ? '❚❚' : '▶'; if (this.on) { this.last = performance.now(); requestAnimationFrame(t => this.step(t)) } toast(this.on ? 'تمرير تلقائي — المس النص للإيقاف' : 'توقف التمرير') },
+  step(t) { if (!this.on) return; const dt = t - this.last; this.last = t; this.acc += dt * this.sp * 0.012; if (this.acc >= 1) { const n = Math.floor(this.acc); this.acc -= n; scrollBy(0, n) } requestAnimationFrame(x => this.step(x)) },
+  show() { $('#aSp').textContent = AN(this.sp) } };
+$('#aPlay').onclick = () => auto.toggle();
+$('#aSlow').onclick = () => { auto.sp = Math.max(1, auto.sp - 1); store.set('sp', auto.sp); auto.show() };
+$('#aFast').onclick = () => { auto.sp = Math.min(15, auto.sp + 1); store.set('sp', auto.sp); auto.show() };
+auto.show();
+let FS = store.get('fs', 23); const FMIN = 16, FMAX = 56;
+function anchor() { for (const p of document.querySelectorAll('#rd [data-o], .card')) { const r = p.getBoundingClientRect(); if (r.bottom > 70) return { p, f: (70 - r.top) / Math.max(1, r.height) } } return null }
+function restore(a) { if (!a || !a.p.isConnected) return; const r = a.p.getBoundingClientRect(); scrollBy(0, r.top + a.f * r.height - 70) }
+function setFS(v, save = true) { v = Math.round(Math.max(FMIN, Math.min(FMAX, v)) * 2) / 2; const a = anchor(); FS = v; document.documentElement.style.setProperty('--fs', FS + 'px'); document.documentElement.classList.toggle('big', FS > 30); restore(a); if (save) store.set('fs', FS) }
+setFS(FS, false);
+$('#fMin').onclick = () => { setFS(FS - 2); toast('حجم الخط ' + AN(FS)) };
+$('#fMax').onclick = () => { setFS(FS + 2); toast('حجم الخط ' + AN(FS)) };
+$('#aTop').onclick = () => scrollTo(0, 0);
+let pinch = null; const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+addEventListener('touchstart', e => { if (e.touches.length === 2) { pinch = { d: dist(e.touches), fs: FS }; if (auto.on) auto.toggle() } }, { passive: true });
+addEventListener('touchmove', e => { if (pinch && e.touches.length === 2) { e.preventDefault(); setFS(pinch.fs * dist(e.touches) / pinch.d, false) } }, { passive: false });
+addEventListener('touchend', e => { if (pinch && e.touches.length < 2) { pinch = null; store.set('fs', FS) } }, { passive: true });
+let gfs = FS;
+addEventListener('gesturestart', e => { e.preventDefault(); gfs = FS }, { passive: false });
+addEventListener('gesturechange', e => { e.preventDefault(); setFS(gfs * e.scale, false) }, { passive: false });
+addEventListener('gestureend', e => { e.preventDefault(); store.set('fs', FS) }, { passive: false });
+addEventListener('wheel', e => { if (e.ctrlKey) { e.preventDefault(); setFS(FS * (e.deltaY < 0 ? 1.06 : 0.94)) } }, { passive: false });
+addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && (e.key === '=' || e.key === '+')) { e.preventDefault(); setFS(FS + 2) } else if ((e.ctrlKey || e.metaKey) && e.key === '-') { e.preventDefault(); setFS(FS - 2) } });
+
+/* ---------- التثبيت والتحديث */
+let deferredPrompt = null;
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function installBox() {
+  if (standalone()) return '';
+  if (deferredPrompt) return `<div class="inst"><b>ثبّت مقروءات على جهازك</b><p>يعمل كتطبيق مستقل بأيقونة على الشاشة الرئيسية، ويحفظ ما تفتحه لتقرأه بلا اتصال.</p><button id="instNow">تثبيت التطبيق</button></div>`;
+  if (isIOS) return `<div class="inst"><b>ثبّت مقروءات على آيفون أو آيباد</b><p>افتح الصفحة في سفاري، واضغط زر المشاركة، ثم اختر «إضافة إلى الشاشة الرئيسية».</p></div>`;
+  return `<div class="inst"><b>ثبّت مقروءات على جهازك</b><p>في كروم أو إيدج: افتح قائمة المتصفح ⋮ واختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».</p></div>`;
+}
+async function doInstall() { if (!deferredPrompt) return; deferredPrompt.prompt(); try { await deferredPrompt.userChoice } catch (e) { } deferredPrompt = null; $('#instB').hidden = true; if (!location.hash || location.hash === '#home') V.home() }
+function bindInstall() { const b = document.getElementById('instNow'); if (b) b.onclick = doInstall }
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredPrompt = e; $('#instB').hidden = false; if (META.length && (!location.hash || location.hash === '#home')) V.home() });
+addEventListener('appinstalled', () => { deferredPrompt = null; $('#instB').hidden = true; toast('ثُبّت التطبيق') });
+$('#instB').onclick = doInstall;
+if ('serviceWorker' in navigator && location.protocol === 'https:' && !/claudeusercontent|claude\.ai/.test(location.hostname)) {
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloaded) return; reloaded = true; location.reload() });
+  addEventListener('load', () => { navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => { const chk = () => reg.update().catch(() => { }); chk(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') chk() }); setInterval(chk, 30 * 60 * 1000) }).catch(() => { }) });
+}
+async function forceUpdate() { toast('يجري التحديث…'); try { const rs = await navigator.serviceWorker?.getRegistrations?.() || []; for (const r of rs) await r.unregister(); const ks = await caches.keys(); for (const k of ks) await caches.delete(k) } catch (e) { } location.replace(location.pathname + '?v=' + Date.now()) }
+
+/* ---------- التوجيه */
+const OLD = ['sira', 'events', 'zuhd', 'bida', 'qult', 'bios', 'khul', 'women', 'wafayat', 'search', 'topics'];
+async function route() {
+  if (auto.on) auto.toggle();
+  let h = location.hash.slice(1) || 'home', m;
+  if ((m = h.match(/^u-(\d+)(?:-(\d+))?$/))) h = `b-siyar-u-${m[1]}${m[2] ? '-' + m[2] : ''}`;       // روابط الإصدار السابق
+  else if ((m = h.match(/^ev-(\d+)$/))) h = 'b-siyar-ev-' + m[1];
+  else if (OLD.includes(h)) h = 'b-siyar-' + h;
+  $('#dock').classList.remove('on'); $('#back').hidden = h === 'home'; M.onclick = null;
+  if ((m = h.match(/^b-([a-z0-9]+)(?:-(.*))?$/))) {
+    const id = m[1], rest = m[2] || '';
+    if (!metaOf(id)) return go('home');
+    let bk; try { bk = await openBook(id) } catch (e) { return }
+    scrollTo(0, 0);
+    let r;
+    if ((r = rest.match(/^u-(\d+)(?:-(\d+))?$/))) return openReader(bk, r[1], r[2] != null ? +r[2] : null);
+    if ((r = rest.match(/^ev-(\d+)$/)) && id === 'siyar') return SV.ev(bk, r[1]);
+    if (!rest) return V.book(bk);
+    if (['toc', 'bios', 'search', 'topics', 'wafayat'].includes(rest)) return V[rest](bk);
+    if (id === 'siyar' && SV[rest]) return SV[rest](bk);
+    return V.book(bk);
+  }
+  scrollTo(0, 0);
+  (['home', 'compare', 'add', 'fav', 'about'].includes(h) ? V[h] : V.home)();
+}
+$('#back').onclick = () => history.length > 1 ? history.back() : go('home');
+$('#homeB').onclick = () => go('home');
+addEventListener('hashchange', route);
+
+async function loadMeta() { const base = await fetchJSON('books.json'); META = base.concat(myBooks()) }
+(async () => {
+  try { await loadMeta(); route() }
+  catch (err) { M.innerHTML = '<p class="lead">تعذّر فتح المكتبة. تحقق من الاتصال ثم أعد تحميل الصفحة.</p>' }
+})();
+}
