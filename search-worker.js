@@ -1,28 +1,34 @@
 importScripts('idb.js');
 // عامل البحث الشامل: يعمل في الخلفية فلا تتجمد الواجهة، ويرسل النتائج جزءًا جزءًا
-const store = new Map();          // الأجزاء المحمّلة (نص خام)
+const store = new Map();          // أجزاء في الذاكرة
 let current = 0;                  // رقم البحث الجاري، لإيقاف البحث القديم عند بدء جديد
 const norm = s => s.replace(/[\u064B-\u0652\u0670\u0640]/g, '').replace(/[إأآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
 
-async function load(base, c) {
+const BCACHE = 'maqruat-books';
+async function load(base, c, net) {
   const key = base + '#' + c;
   if (store.has(key)) return store.get(key);
+  let arr;
   if (base.startsWith('idb:')) {                 // كتاب أضافه المستخدم، محفوظ في الجهاز
-    const arr = await idbGet(base.slice(4) + '/t' + String(c).padStart(2, '0'));
-    if (!arr) throw new Error('missing');
-    store.set(key, arr); if (store.size > 40) store.delete(store.keys().next().value); return arr;
+    arr = await idbGet(base.slice(4) + '/t' + String(c).padStart(2, '0'));
+    if (!arr) throw new Error('notlocal');
+  } else {
+    const url = base + 't' + String(c).padStart(2, '0') + '.json';
+    let ch = null; try { ch = await caches.open(BCACHE) } catch (e) { }
+    const hit = ch ? await ch.match(url) : null;
+    if (hit) arr = await hit.json();
+    else {
+      if (!net) throw new Error('notlocal');
+      let err;
+      for (let t = 0; t < 3 && !arr; t++) {
+        try { const r = await fetch(url, { cache: t ? 'reload' : 'default' }); if (!r.ok) throw new Error('HTTP ' + r.status); if (ch) await ch.put(url, r.clone()); arr = await r.json() }
+        catch (e) { err = e; await new Promise(z => setTimeout(z, 800 * (t + 1))) }
+      }
+      if (!arr) throw err;
+    }
   }
-  let err;
-  for (let t = 0; t < 3; t++) {           // ثلاث محاولات لكل جزء
-    try {
-      const r = await fetch(base + 't' + String(c).padStart(2, '0') + '.json', { cache: t ? 'reload' : 'default' });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      const arr = await r.json();
-      store.set(key, arr); if (store.size > 40) store.delete(store.keys().next().value);
-      return arr;
-    } catch (e) { err = e; await new Promise(z => setTimeout(z, 800 * (t + 1))); }
-  }
-  throw err;
+  store.set(key, arr); if (store.size > 30) store.delete(store.keys().next().value);
+  return arr;
 }
 
 self.onmessage = async ({ data }) => {
@@ -37,8 +43,8 @@ self.onmessage = async ({ data }) => {
     if (current !== id) return;           // بدأ بحث جديد
     self.postMessage({ id, type: 'progress', c, total });
     let arr;
-    try { arr = await load(base, c); }
-    catch (e) { self.postMessage({ id, type: 'fail', c }); continue; }
+    try { arr = await load(base, c, data.net !== false); }
+    catch (e) { if (e.message !== 'notlocal') self.postMessage({ id, type: 'fail', c }); continue; }
     if (current !== id) return;
     const hits = [];
     for (let o = 0; o < arr.length; o++) {

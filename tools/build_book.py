@@ -90,7 +90,7 @@ def parse(path):
                 u['title'] = title_from(texts[u['first']])
     return units, texts, pages
 
-def build(path, out, bid, chunk_bytes=1_100_000):
+def build(path, out, bid, chunk_bytes=300_000):
     units, texts, pages = parse(path)
     os.makedirs(out, exist_ok=True)
     for f in os.listdir(out):

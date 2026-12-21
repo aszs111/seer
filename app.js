@@ -1,7 +1,7 @@
 /* مقروءات — جرد وتكنيش
    مكتبة لقراءة كتب التراث: قراءة متواصلة، وموضوعات، ومقارنات، وإضافة مقروء جديد */
 {
-const APPV = '٢.٠';
+const APPV = '٢.١';
 const $ = s => document.querySelector(s), M = $('#main');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const AN = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
@@ -35,7 +35,7 @@ async function loadBook(id, onp) {
   if (m.base.startsWith('idb:')) d = await idbGet(id + '/index');
   else d = await fetchJSON(m.base + 'index.json', onp);
   if (!d) throw new Error('missing');
-  const bk = { m, id, IDX: [], BYU: new Map(), BIOS: [], HEADS: [], cache: new Map(), chunks: d.chunks || m.chunks || 1 };
+  const bk = { m, id, IDX: [], BYU: new Map(), BIOS: [], HEADS: [], mem: new Map(), local: null, chunks: d.chunks || m.chunks || 0 };
   let grp = '';
   for (const e0 of d.index) {
     const e = Object.assign({}, e0);
@@ -51,15 +51,49 @@ async function loadBook(id, onp) {
   bk.IDX.forEach((e, k) => e.q = k);
   L.set(id, bk); return bk;
 }
-async function chunk(bk, c) {
-  if (bk.cache.has(c)) return bk.cache.get(c);
-  const name = 't' + String(c).padStart(2, '0');
-  const p = (bk.m.base.startsWith('idb:') ? idbGet(bk.id + '/' + name).then(x => { if (!x) throw new Error('missing'); return x }) : fetchJSON(bk.m.base + name + '.json'))
-    .catch(e => { bk.cache.delete(c); throw e });
-  bk.cache.set(c, p);
-  if (bk.cache.size > 8) { const k = bk.cache.keys().next().value; if (k !== c) bk.cache.delete(k) }
-  return p;
+/* ---------- ما على الجهاز من كل كتاب: الكتب المرفقة في مخزن المتصفح، والمضافة في IndexedDB */
+const BCACHE = 'maqruat-books';
+const hasCaches = typeof caches !== 'undefined';
+const isIDB = bk => bk.m.base.startsWith('idb:');
+const cname = c => 't' + String(c).padStart(2, '0');
+const chunkURL = (bk, c) => new URL(bk.m.base + cname(c) + '.json', location.href).href;
+async function onDevice(bk) {
+  const s = new Set();
+  try {
+    if (isIDB(bk)) { for (const k of await idbKeys(bk.id + '/t')) s.add(+k.split('/t')[1]) }
+    else if (hasCaches) { const ch = await caches.open(BCACHE); const pre = new URL(bk.m.base, location.href).href; for (const r of await ch.keys()) { if (r.url.startsWith(pre)) { const m = r.url.slice(pre.length).match(/^t(\d+)\.json/); if (m) s.add(+m[1]) } } }
+  } catch (e) { }
+  for (const c of bk.mem.keys()) s.add(c);
+  bk.local = s; return s;
 }
+const isLocal = (bk, c) => bk.mem.has(c) || (bk.local && bk.local.has(c)) || (isIDB(bk) && c < bk.chunks);
+function chunkSize(bk, c) { const sz = bk.m.sz || []; return sz[c] || 300000 }
+async function chunk(bk, c, net = true) {
+  if (bk.mem.has(c)) return bk.mem.get(c);
+  const p = (async () => {
+    if (isIDB(bk)) { const x = await idbGet(bk.id + '/' + cname(c)); if (!x) throw new Error('notlocal'); return x }
+    const url = chunkURL(bk, c);
+    if (hasCaches) { try { const ch = await caches.open(BCACHE); const r = await ch.match(url); if (r) return r.json() } catch (e) { } }
+    if (!net) throw new Error('notlocal');
+    const r = await fetch(url); if (!r.ok) throw new Error('HTTP ' + r.status);
+    if (hasCaches) { try { const ch = await caches.open(BCACHE); await ch.put(url, r.clone()) } catch (e) { } }
+    return r.json();
+  })();
+  bk.mem.set(c, p);
+  try { const v = await p; if (bk.local) bk.local.add(c); if (bk.mem.size > 10) { const k = bk.mem.keys().next().value; if (k !== c) bk.mem.delete(k) } return v }
+  catch (e) { bk.mem.delete(c); throw e }
+}
+async function removeBook(bk) {
+  if (isIDB(bk)) {
+    for (const k of await idbKeys(bk.id + '/t')) await idbDel(k);
+    if (bk.m.url) {           // كتاب من الفهرس: يبقى في المكتبة ويُعاد تحميله عند الطلب
+      await idbPut(bk.id + '/index', { index: [], chunks: 0 }); updMine(bk.id, { off: 0, done: false, chunks: 0, st: null, sz: [], total: bk.m.total || 0 });
+    } else { await idbDelPrefix(bk.id + '/'); store.set('mybooks', myBooks().filter(x => x.id !== bk.id)) }
+  } else if (hasCaches) { const ch = await caches.open(BCACHE); const pre = new URL(bk.m.base, location.href).href; for (const r of await ch.keys()) if (r.url.startsWith(pre)) await ch.delete(r) }
+  bk.mem.clear(); bk.local = new Set(); L.delete(bk.id); if (B && B.id === bk.id) B = null; await loadMeta();
+}
+function updMine(id, patch) { const mb = myBooks(); const m = mb.find(x => x.id === id); if (m) Object.assign(m, patch); store.set('mybooks', mb); const mm = metaOf(id); if (mm) Object.assign(mm, patch) }
+const MB = n => AN((n / 1048576).toFixed(n < 1048576 ? 2 : 1)) + ' م.ب';
 function unitAt(bk, c, o) {
   if (!bk.umap) { bk.umap = new Map(); for (const e of bk.IDX) { if (!bk.umap.has(e.c)) bk.umap.set(e.c, []); bk.umap.get(e.c).push(e) } }
   const a = bk.umap.get(c) || []; let lo = 0, hi = a.length - 1, best = null;
@@ -139,16 +173,19 @@ function pagedCards(box, items, hl, opt = {}) {
 /* ---------- عامل البحث */
 let SW = null, SID = 0;
 function worker() { if (SW) return SW; try { SW = new Worker('search-worker.js') } catch (e) { SW = null } return SW }
-function scan(bk, opts, cb) {
-  const id = ++SID;
-  const chunks = opts.chunks || [...Array(bk.chunks)].map((_, i) => i);
+/* يبحث في كتاب واحد؛ النطاق: ما على الجهاز، أو الكتاب كله (فيحمّل الباقي ويحفظه) */
+async function scan(bk, opts, cb) {
+  const id = ++SID; const net = opts.scope === 'all';
+  let chunks = [...Array(bk.chunks).keys()];
+  if (!net && !isIDB(bk)) { const loc = await onDevice(bk); chunks = chunks.filter(c => loc.has(c)) }
+  if (!chunks.length) { const d = { id, type: 'done', capped: false, empty: true }; cb(d); return d }
   return new Promise(resolve => {
     const w = worker();
     const handle = d => { if (d.id !== id) return; cb(d); if (d.type === 'done') resolve(d) };
     if (w) {
       w.onmessage = e => handle(e.data);
-      const base = bk.m.base.startsWith('idb:') ? bk.m.base : new URL(bk.m.base, location.href).href;
-      w.postMessage(Object.assign({ id, base, chunks, limit: opts.limit || 3000 }, opts.msg));
+      const base = isIDB(bk) ? bk.m.base : new URL(bk.m.base, location.href).href;
+      w.postMessage(Object.assign({ id, base, chunks, net, limit: opts.limit || 3000 }, opts.msg));
       return;
     }
     (async () => {
@@ -156,7 +193,7 @@ function scan(bk, opts, cb) {
       let total = 0;
       for (const c of chunks) {
         if (SID !== id) return; handle({ id, type: 'progress', c });
-        let arr; try { arr = await chunk(bk, c) } catch (e) { handle({ id, type: 'fail', c }); continue }
+        let arr; try { arr = await chunk(bk, c, net) } catch (e) { if (e.message !== 'notlocal') handle({ id, type: 'fail', c }); continue }
         const hits = [];
         for (let o = 0; o < arr.length && total + hits.length < (opts.limit || 3000); o++) {
           const t = norm(arr[o][0]);
@@ -170,6 +207,9 @@ function scan(bk, opts, cb) {
     })();
   });
 }
+function scopeSel() { const s = store.get('scope', 'local'); return `<select id="scp" aria-label="النطاق"><option value="local" ${s === 'local' ? 'selected' : ''}>فيما على جهازي من الكتاب</option><option value="all" ${s === 'all' ? 'selected' : ''}>في الكتاب كله (يحمّل ما لم يُحمَّل)</option></select>` }
+function curScope() { const el = $('#scp'); const s = el ? el.value : store.get('scope', 'local'); store.set('scope', s); return s }
+const EMPTY_LOCAL = 'لم يُحمَّل من الكتاب شيء على جهازك بعد. اختر النطاق «في الكتاب كله»، أو اقرأ فصولًا منه أولًا.';
 
 /* ---------- العنوان والتنقل */
 function setTitle(t, sub) { $('#ttl').innerHTML = esc(t) + '<small>' + esc(sub || 'مقروءات — جرد وتكنيش') + '</small>' }
@@ -189,6 +229,8 @@ V.home = () => {
   <div class="grid" style="margin-top:14px">
    <button class="tile" data-go="compare"><b>المقارنات</b><span>قارن ترجمة أو موضوعًا أو مسألة بين كتب مكتبتك</span></button>
    <button class="tile" data-go="fav"><b>المفضلة</b><span>النصوص التي حفظتها من كل الكتب</span></button>
+   <button class="tile" data-go="storage"><b>التخزين</b><span>ما حُمّل من كل كتاب ومساحته، وإزالة ما فرغت منه</span></button>
+   <button class="tile" data-go="settings"><b>الإعدادات</b><span>مفتاح Gemini للتشكيل والتلخيص والمقارنة بكتب خارج التطبيق</span></button>
    <button class="tile" data-go="about"><b>عن التطبيق</b><span>المصادر والطبعات والتحديث والتواصل</span></button>
   </div>${installBox()}`;
   M.onclick = e => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go) };
@@ -207,6 +249,13 @@ const SIYAR_TILES = [['sira', 'السيرة النبوية', 'كاملة على 
 V.book = bk => {
   const m = bk.m, pos = store.get('pos', {})[bk.id];
   setTitle(m.s || m.t);
+  if (!bk.IDX.length) {
+    M.innerHTML = `<section class="hero"><div><h2>${esc(m.t)}</h2><p>${esc(m.a)}${m.d ? ' (ت ' + AN(m.d) + 'هـ)' : ''}</p></div></section>
+    <div class="inst"><b>الكتاب في مكتبتك، ولم يُحمَّل منه شيء على جهازك</b><p>يُحمَّل أوله الآن، ثم تزيد فصلًا فصلًا وأنت تقرأ.</p><button id="ld1">⤓ حمّل أول الكتاب</button></div>
+    ${m.user ? `<button class="chip" id="delBook">حذف هذا الكتاب من مقروءاتي نهائيًّا</button>` : ''}`;
+    $('#ld1').onclick = async () => { $('#ld1').textContent = 'يجري التحميل…'; const nb = await loadMore(bk); if (nb) go('b-' + bk.id + '-u-' + nb.IDX[0].i); else $('#ld1').textContent = '⤓ حمّل أول الكتاب' };
+    bindDel(bk); return;
+  }
   const nb = bk.BIOS.length, nh = bk.HEADS.length;
   M.innerHTML = `<section class="hero"><div><h2>${esc(m.t)}</h2><p>${esc(m.a)}${m.d ? ' (ت ' + AN(m.d) + 'هـ)' : ''}${m.ed ? ' — ' + esc(m.ed) : ''}</p>
    <div class="stats">${nb ? `<span><b>${AN(nb)}</b> ترجمة</span>` : ''}<span><b>${AN(nh)}</b> بابًا وفصلًا</span></div></div></section>
@@ -220,13 +269,63 @@ V.book = bk => {
    <button class="tile main" data-go="compare"><b>المقارنات</b><span>قارن موضوعًا أو ترجمة من هذا الكتاب بكتب أخرى</span></button>
    ${bk.id === 'siyar' ? SIYAR_TILES.map(([h, t, s]) => `<button class="tile" data-go="b-siyar-${h}"><b>${t}</b><span>${s}</span></button>`).join('') : ''}
   </div>
-  <p class="note">النص: ${esc(m.ed || '')}${m.src ? '، عن ' + esc(m.src) : ''}. بلا تشكيل، وحُذفت الحواشي.</p>
-  ${m.user ? `<button class="chip" id="delBook">حذف هذا الكتاب من مقروءاتي</button>` : ''}`;
+  <div id="stor" class="inst"></div>
+  <p class="note">النص: ${esc(m.ed || '')}${m.src ? '، عن ' + esc(m.src) : ''}. وحُذفت الحواشي.</p>
+  ${m.user ? `<button class="chip" id="delBook">حذف هذا الكتاب من مقروءاتي نهائيًّا</button>` : ''}`;
+  storagePanel(bk);
   M.onclick = e => { const b = e.target.closest('[data-go]'); if (b) { if (b.dataset.go === 'compare') CMP.from = bk.id; go(b.dataset.go) } };
+  bindDel(bk);
+};
+function bindDel(bk) {
   const db = $('#delBook'); if (db) db.onclick = async () => {
     if (db.dataset.sure !== '1') { db.dataset.sure = '1'; db.textContent = 'اضغط مرة أخرى لتأكيد الحذف'; return }
     await idbDelPrefix(bk.id + '/'); store.set('mybooks', myBooks().filter(x => x.id !== bk.id)); L.delete(bk.id); B = null; await loadMeta(); toast('حُذف الكتاب'); go('home');
   };
+}
+
+/* ===== التخزين ===== */
+let DL = null;   // تحميل جارٍ
+async function storagePanel(bk) {
+  const el = $('#stor'); if (!el) return;
+  const loc = await onDevice(bk); if (!$('#stor')) return;
+  const sz = bk.m.sz || []; const n = bk.m.prog ? bk.chunks : bk.chunks;
+  const have = [...loc].filter(c => c < n);
+  const hb = have.reduce((x, c) => x + (sz[c] || 0), 0), tb = sz.reduce((x, y) => x + y, 0);
+  const full = bk.m.prog ? bk.m.done && have.length >= n : have.length >= n && n > 0;
+  const total = bk.m.prog && !bk.m.done ? (bk.m.total || 0) : tb;
+  el.innerHTML = `<b>${full ? 'الكتاب كله على جهازك' : have.length ? 'على جهازك جزء من الكتاب' : 'لم يُحمَّل من الكتاب شيء بعد'}</b>
+   <p>${bk.m.prog ? `المحمّل: ${MB(hb)}${total ? ' من نحو ' + MB(total) : ''}` : `المحمّل: ${AN(have.length)} من ${AN(n)} فصلًا — ${MB(hb)} من ${MB(tb)}`}. يُحمَّل الكتاب فصلًا فصلًا وأنت تقرأ، فلا يُشغل جهازك إلا ما تفتحه.</p>
+   <div class="pbar"><i style="width:${total ? Math.min(100, hb / total * 100) : 0}%"></i></div>
+   ${full ? `<p>اكتمل تحميل الكتاب. إن فرغت منه فأزله من جهازك لتوفير المساحة، ويبقى في مكتبتك تعيد تحميله متى شئت.</p>` : ''}
+   <div class="row" style="margin-top:6px">${full ? '' : `<button id="dlAll">⤓ حمّل الكتاب كله للقراءة بلا اتصال</button>`}${have.length ? ` <button class="chip" id="rmBook">أزل الكتاب من جهازي (${MB(hb)})</button>` : ''}</div>`;
+  const d = $('#dlAll'); if (d) d.onclick = () => downloadAll(bk);
+  const r = $('#rmBook'); if (r) r.onclick = async () => { if (r.dataset.sure !== '1') { r.dataset.sure = '1'; r.textContent = 'اضغط مرة أخرى لتأكيد الإزالة'; return } await removeBook(bk); toast('أُزيل الكتاب من جهازك'); go('b-' + bk.id) };
+}
+async function downloadAll(bk) {
+  if (DL) { toast('يجري تحميل آخر'); return } DL = { stop: false };
+  const btn = $('#dlAll'); if (btn) { btn.textContent = 'إيقاف التحميل'; btn.onclick = () => { DL.stop = true } }
+  const bar = () => document.querySelector('#stor .pbar i'), p = document.querySelector('#stor p');
+  try {
+    if (bk.m.prog) { while (!DL.stop && !metaOf(bk.id).done) { const b2 = await loadMore(bk, true); if (!b2) break; bk = b2; if (p) p.textContent = `يجري التحميل… ${MB((bk.m.sz || []).reduce((x, y) => x + y, 0))}` } }
+    else {
+      const loc = await onDevice(bk); const need = [...Array(bk.chunks).keys()].filter(c => !loc.has(c)); let k = 0;
+      for (const c of need) { if (DL.stop) break; try { await chunk(bk, c) } catch (e) { toast('تعذّر تحميل بعض الفصول'); break } k++; const i = bar(); if (i) i.style.width = ((loc.size + k) / bk.chunks * 100) + '%'; if (p) p.textContent = `يجري التحميل… ${AN(loc.size + k)} من ${AN(bk.chunks)} فصلًا` }
+    }
+  } finally { DL = null }
+  if (location.hash === '#b-' + bk.id) storagePanel(bk);
+}
+V.storage = async () => {
+  setTitle('التخزين');
+  M.innerHTML = `<h2 class="sec">التخزين في جهازك</h2><p class="lead">ما حُمّل من كل كتاب. أزل ما فرغت منه لتوفير مساحة الجوال، ويبقى الكتاب في مكتبتك تعيد تحميله متى شئت.</p><div id="est"></div><ul class="list" id="sl"><li class="lead">يحسب…</li></ul>`;
+  try { const e = await navigator.storage.estimate(); $('#est').innerHTML = `<p class="note">يستعمل التطبيق نحو ${MB(e.usage || 0)} من مساحة جهازك.</p>` } catch (e) { }
+  let h = '';
+  for (const m of META) {
+    let bk; try { bk = await loadBook(m.id) } catch (e) { continue }
+    const loc = await onDevice(bk); const sz = m.sz || []; const hb = [...loc].reduce((x, c) => x + (sz[c] || 0), 0);
+    h += `<li><div style="padding:10px 4px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="nm" style="flex:1;font-size:max(20px,calc(var(--fs) * .88))">${esc(m.s || m.t)}<br><small style="color:var(--mut)">${loc.size ? (m.prog ? MB(hb) : `${AN(loc.size)} من ${AN(bk.chunks)} فصلًا — ${MB(hb)}`) : 'لا شيء على الجهاز'}</small></span>${loc.size ? `<button class="chip" data-rm="${m.id}">أزل</button>` : ''}</div></li>`;
+  }
+  if (!$('#sl')) return; $('#sl').innerHTML = h;
+  $('#sl').onclick = async e => { const b = e.target.closest('[data-rm]'); if (!b) return; if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'اضغط للتأكيد'; return } const bk = await loadBook(b.dataset.rm); await removeBook(bk); toast('أُزيل'); V.storage() };
 };
 
 /* ===== الفهرس ===== */
@@ -267,43 +366,71 @@ V.bios = (bk, women) => {
 
 /* ===== القراءة المتواصلة ===== */
 let rd = { lo: 0, hi: 0, busy: false };
-async function renderUnit(bk, e) {
-  const arr = await chunk(bk, e.c); let h = '';
-  const dh = bk.m.dhahabi;
+async function renderUnit(bk, e, net = true) {
+  const arr = await chunk(bk, e.c, net); let h = '';
+  const dh = bk.m.dhahabi; const tk = AI.show ? await aiGet(`tk/${bk.id}/${e.i}`) || {} : {};
   if (e.k === 'b') {
-    h += `<h3 class="bio" id="h${e.i}">${e.n ? AN(e.n) + ' - ' : ''}${esc(e.t)}</h3><div class="bm">${e.v ? `<span>الجزء ${volName(e.v)}${e.p ? '، ص ' + AN(e.p) : ''}</span>` : ''}${e.g ? `<span>${esc(e.g)}</span>` : ''}${e.d ? `<span>الوفاة: ${AN(e.d)}هـ تقريبًا</span>` : ''}${e.w ? '<span>من النساء</span>' : ''}<button data-cmp="${e.i}">قارنها بالكتب الأخرى</button></div>`;
+    h += `<h3 class="bio" id="h${e.i}">${e.n ? AN(e.n) + ' - ' : ''}${esc(e.t)}</h3><div class="bm">${e.v ? `<span>الجزء ${volName(e.v)}${e.p ? '، ص ' + AN(e.p) : ''}</span>` : ''}${e.g ? `<span>${esc(e.g)}</span>` : ''}${e.d ? `<span>الوفاة: ${AN(e.d)}هـ تقريبًا</span>` : ''}${e.w ? '<span>من النساء</span>' : ''}<button data-cmp="${e.i}">قارنها بكتب مكتبتك</button></div>`;
   } else {
     h += `<h3 class="h${Math.min(e.lv || 2, 4)}" id="h${e.i}">${esc(e.t)}</h3>`;
   }
+  if (e.l > e.f) h += `<div class="aibar" data-u="${e.i}"><button data-ai="tk">${Object.keys(tk).length ? '✓ مشكول' : 'شكّل'}</button><button data-ai="sum">لخّص</button><button data-ai="ext">قارن بكتب خارج التطبيق</button></div><div class="aibox" id="ai-${e.i}"></div>`;
   let lastPg = -1;
   for (let o = e.f; o < e.l; o++) {
     const row = arr[o]; if (!row) break;
-    const [t, pg] = row; const q = dh && /^قلت\b/.test(t);
+    const [t0, pg] = row; const t = tk[o] || t0; const q = dh && /^قلت\b/.test(t0);
     const pgm = pg && pg !== lastPg ? `<span class="pg">[${row[2] ? 'ج' + AN(row[2]) + ' ' : ''}ص${AN(pg)}]</span>` : '';
     h += paraHTML(t, null, `id="p${e.c}-${o}" data-c="${e.c}" data-o="${o}" data-u="${e.i}" data-pg="${pg}" data-v="${row[2] || e.v || 0}"`, q ? 'q' : '', pgm);
     lastPg = pg;
   }
-  return h;
+  return `<section class="u" id="u${e.i}" data-u="${e.i}">${h}</section>`;
 }
 async function openReader(bk, u, o) {
   const e = bk.BYU.get(+u); if (!e) return go('b-' + bk.id);
   const pos = e.q; rd = { lo: pos, hi: pos, busy: false, bk };
   setTitle(e.t.length > 40 ? e.t.slice(0, 40) + '…' : e.t, bk.m.s || bk.m.t);
-  M.innerHTML = `<div class="navb"><button id="prevU">${pos > 0 ? '→ ' + esc(bk.IDX[pos - 1].t.slice(0, 40)) : ''}</button><button id="tocU">الفهرس</button></div><article class="reader" id="rd">${await renderUnit(bk, e)}</article><div class="navb"><span></span><button id="nextU">${pos < bk.IDX.length - 1 ? esc(bk.IDX[pos + 1].t.slice(0, 40)) + ' ←' : ''}</button></div>`;
+  M.innerHTML = `<div class="navb"><button id="prevU">${pos > 0 ? '→ ' + esc(bk.IDX[pos - 1].t.slice(0, 40)) : ''}</button><button id="tocU">الفهرس</button></div><article class="reader" id="rd">${await renderUnit(bk, e)}</article><div class="navb"><span></span><button id="nextU"></button></div>`;
   $('#prevU').hidden = pos <= 0;
   $('#prevU').onclick = () => go(`b-${bk.id}-u-${bk.IDX[pos - 1].i}`);
   $('#tocU').onclick = () => go(`b-${bk.id}-${e.k === 'b' && bk.BIOS.length > 1500 ? 'bios' : 'toc'}`);
-  $('#nextU').onclick = () => appendNext();
+  $('#nextU').onclick = nextClick;
   $('#dock').classList.add('on');
   if (o != null) { const p = document.getElementById(`p${e.c}-${o}`); if (p) { p.classList.add('hl'); p.scrollIntoView({ block: 'center' }) } } else window.scrollTo(0, 0);
   $('#rd').onclick = paraTap;
-  for (let k = 0; k < 12 && document.body.scrollHeight < innerHeight * 2.5 && rd.hi < bk.IDX.length - 1; k++) await appendNext();
-  savePos();
+  await onDevice(bk); showNext();
+  for (let k = 0; k < 12 && document.body.scrollHeight < innerHeight * 2.5 && rd.hi < bk.IDX.length - 1; k++) if (!await appendNext()) break;
+  aiWatch(); savePos();
 }
-async function appendNext() {
-  const bk = rd.bk; if (!bk || rd.busy || rd.hi >= bk.IDX.length - 1) return; rd.busy = true; rd.hi++;
-  try { $('#rd').insertAdjacentHTML('beforeend', await renderUnit(bk, bk.IDX[rd.hi])) } catch (e) { rd.hi--; rd.busy = false; toast('تعذّر تحميل ما بعده'); return }
-  const nb = $('#nextU'); if (nb) nb.textContent = rd.hi < bk.IDX.length - 1 ? bk.IDX[rd.hi + 1].t.slice(0, 40) + ' ←' : ''; rd.busy = false;
+async function appendNext(net = false) {
+  const bk = rd.bk; if (!bk || rd.busy || !$('#rd')) return false;
+  if (rd.hi >= bk.IDX.length - 1) { showNext(); return false }
+  const e = bk.IDX[rd.hi + 1];
+  if (!net && !isLocal(bk, e.c)) { showNext(); return false }
+  rd.busy = true;
+  try { const h = await renderUnit(bk, e, net); if (!$('#rd') || rd.bk !== bk) { rd.busy = false; return false } $('#rd').insertAdjacentHTML('beforeend', h); rd.hi++ }
+  catch (x) { rd.busy = false; if (net) toast('تعذّر التحميل، تحقق من الاتصال'); showNext(); return false }
+  rd.busy = false; showNext(); aiWatch(); return true;
+}
+function showNext() {
+  const nb = $('#nextU'), bk = rd.bk; if (!nb || !bk) return;
+  if (rd.hi < bk.IDX.length - 1) {
+    const e = bk.IDX[rd.hi + 1];
+    if (isLocal(bk, e.c)) { nb.innerHTML = esc(e.t.slice(0, 40)) + ' ←'; nb.dataset.mode = 'next' }
+    else { nb.innerHTML = `⤓ حمّل الفصل التالي: ${esc(e.t.slice(0, 36))} <small>(${MB(chunkSize(bk, e.c))})</small>`; nb.dataset.mode = 'next' }
+  } else if (bk.m.prog && !bk.m.done) { nb.innerHTML = '⤓ حمّل المزيد من الكتاب'; nb.dataset.mode = 'more' }
+  else { nb.innerHTML = 'انتهى الكتاب'; nb.dataset.mode = 'end'; finishBanner(bk) }
+}
+async function nextClick() {
+  const nb = $('#nextU'); const mode = nb && nb.dataset.mode;
+  if (mode === 'next') { nb.innerHTML = 'يجري التحميل…'; const ok = await appendNext(true); if (ok) for (let k = 0; k < 6 && document.body.scrollHeight - scrollY < innerHeight * 2.5; k++) if (!await appendNext()) break }
+  else if (mode === 'more') { nb.innerHTML = 'يجري تحميل المزيد…'; const bk2 = await loadMore(rd.bk); if (bk2) { rd.bk = bk2; await appendNext(true) } else showNext() }
+}
+function finishBanner(bk) {
+  if ($('#fin') || !$('#rd')) return;
+  const tot = (bk.m.sz || []).reduce((x, y) => x + y, 0);
+  $('#rd').insertAdjacentHTML('afterend', `<div class="inst" id="fin"><b>أتممت «${esc(bk.m.s || bk.m.t)}»</b><p>إن فرغت منه فأزله من جهازك لتوفير المساحة${tot ? ' (' + MB(tot) + ')' : ''}. يبقى في مكتبتك، فتعيد تحميله متى شئت${bk.m.user && !bk.m.url ? '، إلا الكتب المضافة من ملف فتُحذف كلها' : ''}.</p><button id="finDel">أزل الكتاب من جهازي</button> <button class="chip" id="finKeep">أبقِه</button></div>`);
+  $('#finKeep').onclick = () => $('#fin').remove();
+  $('#finDel').onclick = async () => { await removeBook(bk); toast('أُزيل الكتاب من جهازك'); go('home') };
 }
 let posT = 0;
 function savePos() {
@@ -313,6 +440,7 @@ function savePos() {
 addEventListener('scroll', () => { if ($('#rd')) { if (innerHeight + scrollY > document.body.scrollHeight - 900) appendNext(); clearTimeout(posT); posT = setTimeout(savePos, 600) } }, { passive: true });
 function paraTap(ev) {
   if (auto.on) { auto.toggle(); return }
+  const ab = ev.target.closest('[data-ai]'); if (ab) { const u = +ab.closest('.aibar').dataset.u; aiRun(rd.bk, u, ab.dataset.ai, ab); return }
   const cb = ev.target.closest('[data-cmp]'); if (cb) { const e = rd.bk.BYU.get(+cb.dataset.cmp); CMP.name = shortName(e.t); CMP.from = rd.bk.id; CMP.mode = 'person'; CMP.res = null; go('compare'); return }
   const p = ev.target.closest('[data-o]'); if (!p || ev.target.closest('.acts')) return;
   const nx = p.nextElementSibling; if (nx && nx.classList.contains('acts')) { nx.remove(); return }
@@ -332,7 +460,7 @@ V.search = bk => {
   const st = store.get('srch', { m: 'all' }); const S = SR[bk.id] || (SR[bk.id] = { res: [], q: '' });
   M.innerHTML = `${stabs(bk, 'search')}<p class="lead">في نص «${esc(bk.m.s || bk.m.t)}» كله، دون اعتبار للتشكيل والهمزات والتاء المربوطة. تظهر النتائج أولًا بأول.</p>
   <form id="sf"><div class="row"><input type="search" id="sq" placeholder="اكتب كلمة أو أكثر…" enterkeyhint="search" value="${esc(S.q)}"><button class="more" style="margin:0" id="sgo">ابحث</button></div>
-  <div class="row"><select id="sm" aria-label="طريقة البحث"><option value="all">كل الكلمات (في أي ترتيب)</option><option value="phrase">العبارة كما هي</option></select></div></form>
+  <div class="row"><select id="sm" aria-label="طريقة البحث"><option value="all">كل الكلمات (في أي ترتيب)</option><option value="phrase">العبارة كما هي</option></select>${scopeSel()}</div></form>
   <p class="lead" id="sp" aria-live="polite">${esc(S.st || '')}</p><div id="box"></div>`;
   $('#sm').value = st.m;
   const show = () => { if ($('#box')) pagedCards($('#box'), S.res, S.q) };
@@ -341,12 +469,12 @@ V.search = bk => {
     e.preventDefault(); const raw = $('#sq').value.trim(); if (norm(raw).replace(/\s/g, '').length < 2) { $('#sp').textContent = 'اكتب حرفين على الأقل.'; return }
     const m = $('#sm').value; store.set('srch', { m }); S.res = []; S.q = raw; show(); let shown = 0, fails = 0;
     const st2 = t => { S.st = t; const p = $('#sp'); if (p) p.textContent = t };
-    const d = await scan(bk, { msg: { q: raw, mode: m } }, d => {
+    const sc = curScope(); const d = await scan(bk, { scope: sc, msg: { q: raw, mode: m } }, d => {
       if (d.type === 'progress') st2(`يبحث… وجد ${AN(S.res.length)}`);
       else if (d.type === 'hits') { for (const [c, o, x, pg] of d.hits) S.res.push({ b: bk.id, c, o, x, pg, u: unitAt(bk, c, o) }); if (shown < 40) { show(); shown = S.res.length } }
       else if (d.type === 'fail') fails++;
     });
-    st2((S.res.length ? `${AN(S.res.length)} نتيجة${d.capped ? ' (الحد الأقصى؛ ضيّق البحث)' : ''}` : 'لا نتائج.') + (fails ? ' — تعذّر تحميل بعض أقسام الكتاب، فتحقق من الاتصال وأعد البحث.' : ''));
+    st2(d.empty ? EMPTY_LOCAL : (S.res.length ? `${AN(S.res.length)} نتيجة${d.capped ? ' (الحد الأقصى؛ ضيّق البحث)' : ''}` : 'لا نتائج.') + (sc === 'local' && !isIDB(bk) && bk.local ? ` (بحثت في ${AN(bk.local.size)} من ${AN(bk.chunks)} فصلًا على جهازك؛ اختر «في الكتاب كله» للبحث في الباقي)` : '') + (fails ? ' — تعذّر تحميل بعض أقسام الكتاب، فتحقق من الاتصال وأعد البحث.' : ''));
     show();
   };
 };
@@ -425,7 +553,7 @@ V.topics = bk => {
   const T = TP[bk.id] || (TP[bk.id] = { cur: null, res: [], st: '' });
   const ed = topicEditor(T, () => runTopic(bk, T));
   M.innerHTML = `${stabs(bk, 'topics')}<p class="lead">اختر موضوعًا أو بابًا، أو اكتب موضوعًا تقترحه، فيُجمع ما يتعلق به من «${esc(bk.m.s || bk.m.t)}» مرتبًا بقوة الصلة.</p>${ed.html}
-  <p class="lead" id="tp" aria-live="polite">${esc(T.st)}</p><div class="row" id="tfr" ${T.res.length ? '' : 'hidden'}><input type="search" id="tflt" placeholder="تصفية النتائج بكلمة…"></div><div id="tbox"></div>`;
+  <div class="row">${scopeSel()}</div><p class="lead" id="tp" aria-live="polite">${esc(T.st)}</p><div class="row" id="tfr" ${T.res.length ? '' : 'hidden'}><input type="search" id="tflt" placeholder="تصفية النتائج بكلمة…"></div><div id="tbox"></div>`;
   ed.bind();
   const show = () => { if (!$('#tbox')) return; const q = norm($('#tflt').value.trim()); pagedCards($('#tbox'), q ? T.res.filter(it => norm(it.x).includes(q)) : T.res, T.cur ? T.cur.terms : '', { trim: true }) };
   $('#tflt').oninput = show; T.show = show; if (T.res.length) show();
@@ -434,13 +562,13 @@ async function runTopic(bk, T) {
   if (!T.cur || !T.cur.terms.length) { toast('أضف لفظًا واحدًا على الأقل'); return }
   T.res = []; const st = t => { T.st = t; const p = $('#tp'); if (p) p.textContent = t }; let fails = 0;
   const res = [];
-  const d = await scan(bk, { limit: 4000, msg: { q: '', mode: 'topic', terms: T.cur.terms, min: T.cur.min } }, d => {
+  const d = await scan(bk, { scope: curScope(), limit: 4000, msg: { q: '', mode: 'topic', terms: T.cur.terms, min: T.cur.min } }, d => {
     if (d.type === 'progress') st(`يجمع «${T.cur.name}»… وجد ${AN(res.length)}`);
     else if (d.type === 'hits') for (const [c, o, x, pg, s] of d.hits) res.push({ b: bk.id, c, o, x, pg, s, u: unitAt(bk, c, o) });
     else if (d.type === 'fail') fails++;
   });
   res.sort((a, b) => b.s - a.s || a.c - b.c || a.o - b.o); T.res = res;
-  st((res.length ? `«${T.cur.name}»: ${AN(res.length)} نصًّا${d.capped ? ' (الحد الأقصى؛ ارفع شرط الصلة)' : ''}، مرتبة بقوة الصلة.` : 'لا نتائج. جرّب ألفاظًا أخرى أو شرط صلة أخف.') + (fails ? ' تعذّر تحميل بعض أقسام الكتاب.' : ''));
+  st((d.empty ? EMPTY_LOCAL : (res.length ? `«${T.cur.name}»: ${AN(res.length)} نصًّا${d.capped ? ' (الحد الأقصى؛ ارفع شرط الصلة)' : ''}، مرتبة بقوة الصلة.` : 'لا نتائج. جرّب ألفاظًا أخرى أو شرط صلة أخف.')) + (fails ? ' تعذّر تحميل بعض أقسام الكتاب.' : ''));
   const f = $('#tfr'); if (f) f.hidden = !res.length; const dt = document.querySelector('#main details'); if (dt) dt.open = false; if (T.show && $('#tbox')) { T.show(); const tp = $('#tp'); (tp || $('#tbox')).scrollIntoView({ block: 'start' }) }
 }
 
@@ -465,7 +593,7 @@ V.compare = () => {
     if (CMP.res && CMP.res.kind === 'person') drawPerson(); else if (CMP.name) runPerson();
   } else {
     const ed = topicEditor(CMP.T, runCompare);
-    $('#cin').innerHTML = ed.html + `<p class="note">أول مقارنة تحمّل نصوص الكتب المختارة كاملة، ثم تُحفظ في جهازك فتصير أسرع.</p>`; ed.bind();
+    $('#cin').innerHTML = ed.html + `<div class="row">${scopeSel()}</div><p class="note">«فيما على جهازي» يقارن فيما حمّلته من كل كتاب. و«في الكتاب كله» يحمّل نصوص الكتب المختارة كاملة (قد تبلغ عشرات الميغابايت).</p><div id="ext"></div>`; ed.bind();
     if (CMP.res && CMP.res.kind === 'topic') drawCompare();
   }
 };
@@ -505,12 +633,14 @@ async function runCompare() {
   for (const id of CMP.books) {
     const m = metaOf(id); let bk; try { bk = await loadBook(id) } catch (e) { out.push({ id, res: [], err: 1 }); done++; continue }
     const res = [];
-    await scan(bk, { limit: 3000, msg: { q: '', mode: 'topic', terms: T.cur.terms, min: T.cur.min } }, d => {
+    const sc = curScope(); let empty = false;
+    await scan(bk, { scope: sc, limit: 3000, msg: { q: '', mode: 'topic', terms: T.cur.terms, min: T.cur.min } }, d => {
+      if (d.empty) empty = true;
       if (d.type === 'progress') { st(`يقارن «${T.cur.name}» في ${m.s || m.t}… (${AN(done + 1)} من ${AN(total)})`); const i = $('#cpb i'); if (i) i.style.width = ((done + (d.c + 1) / bk.chunks) / total * 100) + '%' }
       else if (d.type === 'hits') for (const [c, o, x, pg, s] of d.hits) res.push({ b: id, c, o, x, pg, s, u: unitAt(bk, c, o) });
     });
     res.sort((a, b) => b.s - a.s || a.c - b.c || a.o - b.o);
-    out.push({ id, res }); done++;
+    out.push({ id, res, empty }); done++;
   }
   const pb2 = $('#cpb'); if (pb2) pb2.hidden = true;
   CMP.res = { kind: 'topic', out, name: T.cur.name, terms: T.cur.terms.slice(), tab: out[0] && out[0].id };
@@ -520,7 +650,7 @@ function drawCompare() {
   const box = $('#cout'); if (!box) return; const R = CMP.res; const max = Math.max(1, ...R.out.map(r => r.res.length));
   box.innerHTML = `<div class="bars">${R.out.map(r => { const m = metaOf(r.id); return `<div><span>${esc(m ? (m.s || m.t) : r.id)}</span><i style="width:${r.res.length / max * 100}%"></i><small>${AN(r.res.length)}</small></div>` }).join('')}</div>
   <div class="chips" id="ctabs">${R.out.map(r => { const m = metaOf(r.id); return `<button class="chip" data-t="${r.id}" aria-pressed="${r.id === R.tab}">${esc(m ? (m.s || m.t) : r.id)} <small>${AN(r.res.length)}</small></button>` }).join('')}</div><div id="cres"></div>`;
-  const show = () => { const r = R.out.find(x => x.id === R.tab); pagedCards($('#cres'), r ? r.res : [], R.terms, { trim: true, empty: r && r.err ? 'تعذّر فتح الكتاب.' : 'لا نصوص في هذا الكتاب بهذه الألفاظ.' }) };
+  const show = () => { const r = R.out.find(x => x.id === R.tab); pagedCards($('#cres'), r ? r.res : [], R.terms, { trim: true, empty: r && r.err ? 'تعذّر فتح الكتاب.' : r && r.empty ? 'لم يُحمَّل من هذا الكتاب شيء على جهازك.' : 'لا نصوص في هذا الكتاب بهذه الألفاظ.' }) };
   $('#ctabs').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; R.tab = b.dataset.t; document.querySelectorAll('#ctabs .chip').forEach(x => x.setAttribute('aria-pressed', x.dataset.t === R.tab)); show() };
   show();
 }
@@ -542,7 +672,7 @@ V.add = () => {
       $('#cl').innerHTML = hits.length ? hits.map(r => `<li><div style="padding:10px 4px"><b class="nm" style="display:block;font-size:max(21px,calc(var(--fs) * .92))">${esc(r[0])}</b><span class="meta" style="display:block;color:var(--mut);font-size:max(16px,calc(var(--fs) * .7))">${esc(r[1])}${r[2] ? ' (ت ' + AN(r[2]) + 'هـ)' : ''} — نحو ${AN(Math.max(0.1, r[4] * 2 / 1048576).toFixed(1))} م.ب${r[5] ? ' — ' + esc(r[5]) : ''}</span><button class="chip" data-add="${CAT.indexOf(r)}">أضف إلى مقروءاتي</button></div></li>`).join('') : `<li class="lead">${toks.length ? 'لا نتائج.' : 'اكتب عنوانًا أو مؤلفًا، مثل: المغني، تهذيب الكمال، ابن رجب.'}</li>`;
     };
     $('#cq').oninput = draw; draw();
-    $('#cl').onclick = e => { const b = e.target.closest('[data-add]'); if (!b) return; const r = CAT[+b.dataset.add]; startImport({ t: r[0], a: r[1], d: r[2], ed: r[5], src: 'مشروع OpenITI', url: 'https://raw.githubusercontent.com/OpenITI/' + r[3] }) };
+    $('#cl').onclick = e => { const b = e.target.closest('[data-add]'); if (!b) return; const r = CAT[+b.dataset.add]; startImport({ t: r[0], a: r[1], d: r[2], ed: r[5], src: 'مشروع OpenITI', size: r[4] * 2, url: 'https://raw.githubusercontent.com/OpenITI/' + r[3] }) };
   };
   const file = () => {
     $('#aFile').setAttribute('aria-current', 'page'); $('#aCat').removeAttribute('aria-current');
@@ -553,25 +683,183 @@ V.add = () => {
   };
   $('#aCat').onclick = cat; $('#aFile').onclick = file; cat();
 };
-function startImport(info) {
-  if (IMP.busy) { toast('انتظر انتهاء الإضافة الجارية'); return }
-  let w; try { w = new Worker('import-worker.js') } catch (e) { toast('متصفحك لا يدعم الإضافة'); return }
-  IMP.busy = true; const id = 'u' + Date.now().toString(36); const st = t => { const s = $('#ist'); if (s) s.textContent = t };
-  const pb = $('#ipb'); if (pb) pb.hidden = false; st(`يجلب «${info.t}»…`); toast('بدأت الإضافة');
-  w.onmessage = async ({ data: d }) => {
-    if (d.type === 'progress') { const i = $('#ipb i'); if (i && d.total) i.style.width = (d.got / d.total * 100) + '%'; st(`يجلب «${info.t}»… ${AN((d.got / 1048576).toFixed(1))} م.ب`) }
-    else if (d.type === 'stage') st(d.msg);
-    else if (d.type === 'error') { IMP.busy = false; st('تعذّرت الإضافة: ' + d.msg); w.terminate() }
-    else if (d.type === 'done') {
-      IMP.busy = false; w.terminate();
-      const m = { id, t: info.t, a: info.a, d: info.d || 0, ed: info.ed || '', src: info.src, base: 'idb:' + id, chunks: d.chunks, user: 1 };
-      const mb = myBooks(); mb.push(m); store.set('mybooks', mb); await loadMeta();
-      if (CMP.books && !CMP.books.includes(id)) CMP.books.push(id);
-      st(`أُضيف «${info.t}»: ${AN(d.units)} بابًا وترجمة، و${AN(d.paras)} فقرة.`); toast('أُضيف الكتاب إلى مقروءاتك'); go('b-' + id);
-    }
-  };
-  w.postMessage({ id, url: info.url, file: info.file });
+/* تشغيل عامل الإضافة مرة واحدة */
+function importRun(msg, onp) {
+  return new Promise((resolve, reject) => {
+    let w; try { w = new Worker('import-worker.js') } catch (e) { reject(new Error('متصفحك لا يدعم الإضافة')); return }
+    w.onmessage = ({ data: d }) => {
+      if (d.type === 'progress' || d.type === 'stage') { onp && onp(d); return }
+      w.terminate(); if (d.type === 'error') reject(new Error(d.msg)); else resolve(d);
+    };
+    w.postMessage(msg);
+  });
 }
+/* يحمّل الجزء التالي من كتاب أضيف من الفهرس */
+let MORE = null;
+async function loadMore(bk, quiet) {
+  if (MORE) return MORE;
+  const m = metaOf(bk.id); if (!m || !m.prog || m.done) return null;
+  MORE = (async () => {
+    try {
+      if (!quiet) toast('يجري تحميل الجزء التالي…');
+      const d = await importRun({ op: 'seg', id: m.id, url: m.url, off: m.off || 0, total: m.total || 0, st: m.st || null, first: !m.off });
+      updMine(m.id, { off: d.off, total: d.total || m.total, done: d.finished, st: d.st, chunks: d.chunks, sz: (m.sz || []).concat(d.sz) });
+      L.delete(m.id); const nb = await loadBook(m.id); if (B && B.id === m.id) B = nb; return nb;
+    } catch (e) { toast('تعذّر التحميل: ' + e.message); return null }
+    finally { MORE = null }
+  })();
+  return MORE;
+}
+async function startImport(info) {
+  if (IMP.busy) { toast('انتظر انتهاء الإضافة الجارية'); return }
+  IMP.busy = true; const id = 'u' + Date.now().toString(36); const st = t => { const s = $('#ist'); if (s) s.textContent = t };
+  const pb = $('#ipb'); if (pb) pb.hidden = false; toast('بدأت الإضافة');
+  try {
+    if (info.file) {
+      st(`يقرأ «${info.t}»…`);
+      const d = await importRun({ op: 'file', id, file: info.file }, d => { if (d.type === 'stage') st(d.msg); else { const i = $('#ipb i'); if (i) i.style.width = (d.got / d.total * 100) + '%' } });
+      const mb = myBooks(); mb.push({ id, t: info.t, a: info.a, d: info.d || 0, ed: info.ed || '', src: info.src, base: 'idb:' + id, chunks: d.chunks, sz: d.sz, user: 1 }); store.set('mybooks', mb);
+      await loadMeta(); st(`أُضيف «${info.t}»: ${AN(d.units)} بابًا وترجمة.`);
+    } else {
+      st(`يحمّل مقدمة «${info.t}»… والباقي فصلًا فصلًا عند القراءة.`);
+      const mb = myBooks(); mb.push({ id, t: info.t, a: info.a, d: info.d || 0, ed: info.ed || '', src: info.src, base: 'idb:' + id, chunks: 0, sz: [], user: 1, prog: 1, url: info.url, off: 0, total: info.size || 0, done: false, st: null }); store.set('mybooks', mb);
+      await idbPut(id + '/index', { index: [], chunks: 0 }); await loadMeta();
+      const bk = await loadBook(id); const nb = await loadMore(bk, true);
+      if (!nb) { await idbDelPrefix(id + '/'); store.set('mybooks', myBooks().filter(x => x.id !== id)); await loadMeta(); throw new Error('تعذّر جلب الكتاب') }
+    }
+    if (CMP.books && !CMP.books.includes(id)) CMP.books.push(id);
+    toast('أُضيف الكتاب إلى مقروءاتك'); go('b-' + id);
+  } catch (e) { st('تعذّرت الإضافة: ' + e.message) }
+  finally { IMP.busy = false }
+}
+
+/* ===== الذكاء الاصطناعي: التشكيل والتلخيص والمقارنة بكتب خارج التطبيق ===== */
+const AI = Object.assign({ key: '', model: 'gemini-3.8-flash', autoTk: false, autoSum: false, show: true }, store.get('ai', {}));
+const LITE = 'gemini-3.5-flash-lite';
+async function aiGet(k) { try { return await idbGet(k) } catch (e) { return null } }
+async function aiPut(k, v) { try { await idbPut(k, v) } catch (e) { } }
+async function gemini(prompt, { json = false, tools = null } = {}) {
+  if (!AI.key) throw new Error('nokey');
+  const body = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.2 } };
+  if (json) body.generationConfig.responseMimeType = 'application/json';
+  if (tools) body.tools = tools;
+  let last;
+  for (const M of [...new Set([AI.model || 'gemini-3.8-flash', LITE])]) {
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(M)}:generateContent?key=${encodeURIComponent(AI.key)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { last = new Error((j.error && j.error.message) || ('HTTP ' + r.status)); if ([400, 401, 403].includes(r.status) && !/model/i.test(last.message)) throw last; continue }
+      const cand = (j.candidates || [])[0] || {};
+      return { text: ((cand.content || {}).parts || []).map(p => p.text || '').join(''), grounding: cand.groundingMetadata || null };
+    } catch (e) { last = e; if (/API key|PERMISSION|401|403/.test(String(e.message))) break }
+  }
+  throw last || new Error('تعذّر الاتصال');
+}
+const bare = s => norm(String(s).replace(/ٱ/g, 'ا')).replace(/[\s\u200c\u200f]+/g, '');
+function parseJSON(t) { try { return JSON.parse(t) } catch (e) { const m = String(t).match(/\{[\s\S]*\}/); if (m) try { return JSON.parse(m[0]) } catch (x) { } } return null }
+async function unitParas(bk, e) { const arr = await chunk(bk, e.c); const out = []; for (let o = e.f; o < e.l; o++) if (arr[o]) out.push([o, arr[o][0]]); return out }
+const AQ = []; let aiBusy = false;
+function aiQueue(job) { AQ.push(job); if (!aiBusy) aiNext() }
+async function aiNext() { const j = AQ.shift(); if (!j) { aiBusy = false; return } aiBusy = true; try { await j() } catch (e) { } aiNext() }
+function needKeyMsg() { toast('ضع مفتاح Gemini في الإعدادات أولًا'); setTimeout(() => go('settings'), 900) }
+async function aiRun(bk, u, kind, btn, quiet) {
+  if (!AI.key) { if (!quiet) needKeyMsg(); return }
+  const e = bk.BYU.get(u); if (!e) return; const box = document.getElementById('ai-' + u);
+  if (kind === 'tk') return aiQueue(() => doTashkeel(bk, e, btn, quiet));
+  if (kind === 'sum') { const s = await aiGet(`ai/${bk.id}/${u}/sum`); if (s && !quiet) { showSum(box, s, bk, u, true); return } if (s) return; return aiQueue(() => doSummary(bk, e, box, quiet)) }
+  if (kind === 'ext') { const s = await aiGet(`ai/${bk.id}/${u}/ext`); if (s) { showExt(box, s, bk, u); return } return aiQueue(() => doExternal(bk, e, box)) }
+}
+async function doTashkeel(bk, e, btn, quiet) {
+  const key = `tk/${bk.id}/${e.i}`; const done = (await aiGet(key)) || {};
+  const ps = (await unitParas(bk, e)).filter(([o]) => !done[o]); if (!ps.length) { if (!quiet) toast('مشكول من قبل'); return }
+  const groups = []; let g = [], n = 0;
+  for (const p of ps) { if (g.length && n + p[1].length > 3000) { groups.push(g); g = []; n = 0 } g.push(p); n += p[1].length } if (g.length) groups.push(g);
+  let ok = 0, bad = 0, k = 0;
+  for (const gr of groups) {
+    k++; if (btn) btn.textContent = `يشكّل… ${AN(k)}/${AN(groups.length)}`;
+    try {
+      const r = await gemini('شكّل النصوص العربية الآتية تشكيلًا تامًّا صحيحًا على قواعد العربية وضبط الأعلام المعروف، كما تُضبط كتب التراث المحققة.\nالشرط: لا تغيّر أي حرف، ولا تحذف شيئًا ولا تضف شيئًا، ولا تغيّر الترقيم ولا الأقواس ولا الرموز؛ أضف الحركات فقط.\nأعد JSON بالصورة {"p":[...]} فيه النصوص بالعدد نفسه والترتيب نفسه.\n\n' + JSON.stringify(gr.map(x => x[1])), { json: true });
+      const j = parseJSON(r.text); const arr = j && Array.isArray(j.p) ? j.p : [];
+      gr.forEach(([o, t], i) => { const v = arr[i]; if (typeof v === 'string' && bare(v) === bare(t)) { done[o] = v; ok++ } else bad++ });
+      await aiPut(key, done);
+    } catch (x) { if (x.message === 'nokey') return needKeyMsg(); toast('تعذّر التشكيل: ' + x.message); break }
+  }
+  if (!quiet || ok) toast(bad ? `شُكّل ${AN(ok)} فقرة، وتُرك ${AN(bad)} على أصله لاختلاف في الحروف` : `شُكّلت ${AN(ok)} فقرة`);
+  rerenderUnit(bk, e);
+}
+async function rerenderUnit(bk, e) { const s = document.getElementById('u' + e.i); if (!s) return; try { s.outerHTML = await renderUnit(bk, e); aiFill(bk) } catch (x) { } }
+async function doSummary(bk, e, box, quiet) {
+  if (box) box.innerHTML = '<p class="note">يلخّص…</p>';
+  let text = (await unitParas(bk, e)).map(x => x[1]).join('\n'); if (text.length > 120000) text = text.slice(0, 120000);
+  try {
+    const r = await gemini(`لخّص هذا ${e.k === 'b' ? 'الترجمة' : 'الفصل'} بعنوان «${e.t}» من كتاب «${bk.m.t}» لـ${bk.m.a}.\nاكتب نقاطًا موجزة (من ٣ إلى ١٠ بحسب طول النص) بعربية فصيحة، ملتزمًا بما في النص وحده، بلا زيادة ولا حكم من عندك، وانسب كل قول إلى قائله كما في النص.\nثم اذكر أبرز الأعلام والأماكن والسنين المذكورة.\nأعد JSON: {"points":["..."],"names":"..."}\n\nالنص:\n${text}`, { json: true });
+    const j = parseJSON(r.text); if (!j || !j.points) throw new Error('رد غير مفهوم');
+    const s = { points: j.points, names: j.names || '', at: Date.now() }; await aiPut(`ai/${bk.id}/${e.i}/sum`, s);
+    const b2 = document.getElementById('ai-' + e.i); if (b2) showSum(b2, s, bk, e.i, true);
+  } catch (x) { if (x.message === 'nokey') return needKeyMsg(); const b2 = document.getElementById('ai-' + e.i); if (b2) b2.innerHTML = `<p class="note">تعذّر التلخيص: ${esc(x.message)}</p>` }
+}
+function showSum(box, s, bk, u, open) {
+  if (!box) return; const old = box.querySelector('.sum'); if (old) { if (!open) old.remove(); return }
+  box.insertAdjacentHTML('afterbegin', `<details class="sum" open><summary>التلخيص (آلي)</summary><ul>${s.points.map(p => `<li>${esc(p)}</li>`).join('')}</ul>${s.names ? `<p class="note">${esc(s.names)}</p>` : ''}<button class="chip" data-redo="sum">أعد التلخيص</button></details>`);
+  box.querySelector('[data-redo]').onclick = async () => { await aiPut(`ai/${bk.id}/${u}/sum`, null); box.querySelector('.sum').remove(); aiRun(bk, u, 'sum') };
+}
+async function doExternal(bk, e, box) {
+  if (box) box.insertAdjacentHTML('beforeend', '<p class="note" id="extw">يبحث في كتب الشاملة وتراث ويقارن… قد يستغرق دقيقة.</p>');
+  const head = (await unitParas(bk, e)).map(x => x[1]).join('\n').slice(0, 2500);
+  const sum = await aiGet(`ai/${bk.id}/${e.i}/sum`);
+  const q = e.k === 'b' ? shortName(e.t) : e.t;
+  try {
+    const r = await gemini(`هذا ${e.k === 'b' ? 'ترجمة' : 'فصل'} بعنوان «${e.t}» من كتاب «${bk.m.t}» لـ${bk.m.a}.\nأوله:\n«${head}»\n${sum ? 'وخلاصته: ' + sum.points.join('؛ ') + '\n' : ''}
+المطلوب: قارن ما فيه بما في كتب التراث الأخرى (غير هذا الكتاب) التي تتناول ${e.k === 'b' ? 'صاحب الترجمة' : 'الموضوع نفسه'}، مستعينًا بالبحث في المكتبة الشاملة (shamela.ws) وتطبيق تراث (turath.io). ويمكنك قراءة نتائج البحث في تراث من هذا الرابط: https://api.turath.io/search?q=${encodeURIComponent(q)}&ver=3
+اكتب نقاطًا، كل نقطة تبدأ باسم الكتاب ومؤلفه، ثم ما يتفق فيه مع هذا النص، وما يزيده عليه أو يخالفه فيه، باختصار، مع رابط الموضع إن وجدته.
+ثم سطرًا أخيرًا بعنوان «الخلاصة» يبين أهم الفروق.
+لا تذكر كتابًا ولا نقلًا لم تجده فعلًا في البحث، ولا تنسب إلى أحد قولًا لم تره. واكتب بالعربية.`, { tools: [{ google_search: {} }, { url_context: {} }] });
+    const src = ((r.grounding || {}).groundingChunks || []).map(c => c.web).filter(Boolean).map(w => ({ t: w.title || w.uri, u: w.uri }));
+    const s = { text: r.text, src, at: Date.now() }; await aiPut(`ai/${bk.id}/${e.i}/ext`, s);
+    const b2 = document.getElementById('ai-' + e.i); if (b2) { const w = b2.querySelector('#extw'); if (w) w.remove(); showExt(b2, s, bk, e.i) }
+  } catch (x) { if (x.message === 'nokey') return needKeyMsg(); const b2 = document.getElementById('ai-' + e.i); if (b2) { const w = b2.querySelector('#extw'); if (w) w.textContent = 'تعذّرت المقارنة: ' + x.message } }
+}
+function linkify(t) { return esc(t).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(https?:\/\/[^\s<)\]]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>').replace(/\n/g, '<br>') }
+function showExt(box, s, bk, u) {
+  if (!box) return; const old = box.querySelector('.ext'); if (old) { old.remove(); return }
+  box.insertAdjacentHTML('beforeend', `<details class="ext" open><summary>المقارنة بكتب خارج التطبيق (آلية، فراجع المصادر)</summary><div class="ex">${linkify(s.text)}</div>${s.src.length ? `<p class="note">المصادر:</p><ul>${s.src.slice(0, 12).map(x => `<li><a href="${esc(x.u)}" target="_blank" rel="noopener">${esc(x.t)}</a></li>`).join('')}</ul>` : ''}<button class="chip" data-redo="ext">أعد المقارنة</button></details>`);
+  box.querySelector('.ext [data-redo]').onclick = async () => { await aiPut(`ai/${bk.id}/${u}/ext`, null); box.querySelector('.ext').remove(); aiRun(bk, u, 'ext') };
+}
+/* يعرض ما حُفظ من تلخيص ومقارنة، ويشغّل التشكيل والتلخيص التلقائي للفصول الظاهرة */
+let aiObs = null;
+async function aiFill(bk) {
+  for (const s of document.querySelectorAll('#rd section.u:not([data-filled])')) {
+    s.dataset.filled = '1'; const u = +s.dataset.u; const box = document.getElementById('ai-' + u); if (!box) continue;
+    const sm = await aiGet(`ai/${bk.id}/${u}/sum`); if (sm) showSum(box, sm, bk, u, true);
+    const ex = await aiGet(`ai/${bk.id}/${u}/ext`); if (ex) showExt(box, ex, bk, u);
+  }
+}
+function aiWatch() {
+  const bk = rd.bk; if (!bk || !$('#rd')) return; aiFill(bk);
+  if (!AI.key || !(AI.autoTk || AI.autoSum) || !('IntersectionObserver' in window)) return;
+  if (!aiObs) aiObs = new IntersectionObserver(ents => { for (const en of ents) { if (!en.isIntersecting) continue; const s = en.target; aiObs.unobserve(s); const u = +s.dataset.u, b = rd.bk; if (!b) continue; const e = b.BYU.get(u); if (!e || e.l <= e.f) continue;
+    if (AI.autoSum) aiRun(b, u, 'sum', null, true);
+    if (AI.autoTk) { const btn = s.querySelector('[data-ai="tk"]'); if (btn && btn.textContent === 'شكّل') aiRun(b, u, 'tk', btn, true) } } }, { rootMargin: '200px' });
+  for (const s of document.querySelectorAll('#rd section.u:not([data-obs])')) { s.dataset.obs = '1'; aiObs.observe(s) }
+}
+V.settings = () => {
+  setTitle('الإعدادات');
+  M.innerHTML = `<h2 class="sec">الإعدادات</h2>
+  <p class="lead">التشكيل والتلخيص والمقارنة بكتب خارج التطبيق تعمل بخدمة Gemini من Google بمفتاحك أنت، ويُحفظ المفتاح في هذا الجهاز وحده.</p>
+  <label class="fld">مفتاح Gemini API<input id="gk" type="password" autocomplete="off" value="${esc(AI.key)}" placeholder="الصق المفتاح هنا"></label>
+  <p class="note">تحصل على المفتاح من هذه الصفحة: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">https://aistudio.google.com/apikey</a> (https://aistudio.google.com/apikey)</p>
+  <label class="fld">النموذج<input id="gm" value="${esc(AI.model)}"></label>
+  <div class="chips" style="flex-direction:column;align-items:flex-start">
+   <label class="ck"><input type="checkbox" id="gs" ${AI.show ? 'checked' : ''}>أظهر النص مشكولًا حيث شُكّل</label>
+   <label class="ck"><input type="checkbox" id="gt" ${AI.autoTk ? 'checked' : ''}>شكّل تلقائيًّا كل فصل يظهر لي في القراءة</label>
+   <label class="ck"><input type="checkbox" id="gsum" ${AI.autoSum ? 'checked' : ''}>لخّص تلقائيًّا كل فصل يظهر لي في القراءة</label>
+  </div>
+  <div class="row"><button class="more" style="margin:0" id="gsave">حفظ</button><button class="chip" id="gtest">جرّب المفتاح</button></div><p class="lead" id="gst"></p>
+  <p class="note">المقارنة بكتب خارج التطبيق تكون بطلب منك فقط، لأنها تبحث في الإنترنت وتستغرق وقتًا. والتشكيل يُقبل فقط إذا طابقت حروفه النص الأصلي حرفًا بحرف، وإلا بقيت الفقرة على أصلها.</p>`;
+  const save = () => { AI.key = $('#gk').value.trim(); AI.model = $('#gm').value.trim() || 'gemini-3.8-flash'; AI.show = $('#gs').checked; AI.autoTk = $('#gt').checked; AI.autoSum = $('#gsum').checked; store.set('ai', AI) };
+  $('#gsave').onclick = () => { save(); toast('حُفظت الإعدادات') };
+  $('#gtest').onclick = async () => { save(); $('#gst').textContent = 'يجرّب…'; try { const r = await gemini('شكّل: قال الذهبي رحمه الله'); $('#gst').textContent = 'يعمل: ' + r.text.slice(0, 80) } catch (e) { $('#gst').textContent = e.message === 'nokey' ? 'لم تضع المفتاح.' : 'لم ينجح: ' + e.message } };
+};
 
 /* ===== المفضلة وعن التطبيق ===== */
 V.fav = async () => {
@@ -752,7 +1040,7 @@ async function route() {
     return V.book(bk);
   }
   scrollTo(0, 0);
-  (['home', 'compare', 'add', 'fav', 'about'].includes(h) ? V[h] : V.home)();
+  (['home', 'compare', 'add', 'fav', 'about', 'storage', 'settings'].includes(h) ? V[h] : V.home)();
 }
 $('#back').onclick = () => history.length > 1 ? history.back() : go('home');
 $('#homeB').onclick = () => go('home');
