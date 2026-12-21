@@ -1,7 +1,7 @@
 /* مقروءات — جرد وتكنيش
    مكتبة لقراءة كتب التراث: قراءة متواصلة، وموضوعات، ومقارنات، وإضافة مقروء جديد */
 {
-const APPV = '٢.٣';
+const APPV = '٢.٤';
 const $ = s => document.querySelector(s), M = $('#main');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const AN = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
@@ -244,6 +244,7 @@ V.home = () => {
    <button class="tile" data-go="compare"><b>المقارنات</b><span>قارن ترجمة أو موضوعًا أو مسألة بين كتب مكتبتك</span></button>
    <button class="tile" data-go="fav"><b>المفضلة</b><span>النصوص التي حفظتها من كل الكتب</span></button>
    <button class="tile" data-go="storage"><b>التخزين</b><span>ما حُمّل من كل كتاب ومساحته، وإزالة ما فرغت منه</span></button>
+   <button class="tile" data-go="usage"><b>رصيد Claude</b><span>الرصيد التقديري المتبقي، واستهلاك كل عمل</span></button>
    <button class="tile" data-go="settings"><b>الإعدادات</b><span>مفتاح Gemini للتشكيل والتلخيص والمقارنة بكتب خارج التطبيق</span></button>
    <button class="tile" data-go="about"><b>عن التطبيق</b><span>المصادر والطبعات والتحديث والتواصل</span></button>
   </div>${installBox()}`;
@@ -775,7 +776,8 @@ async function gemini(prompt, { json = false, search = false } = {}) {
 }
 /* Claude من المتصفح مباشرة، بمفتاح المستخدم */
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-async function claude(prompt, { json = false, search = false } = {}) {
+async function claude(prompt, opt = {}) {
+  const { json = false, search = false } = opt;
   if (!AI.ckey) throw new Error('nokey');
   const body = { model: AI.cmodel || 'claude-sonnet-5-5', max_tokens: search ? 8000 : 16000, messages: [{ role: 'user', content: prompt + (json ? '\n\nأعد JSON صحيحًا فقط، بلا أي كلام قبله أو بعده.' : '') }] };
   if (search) body.tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: 6 }, { type: 'web_fetch_20250910', name: 'web_fetch', max_uses: 4 }];
@@ -784,6 +786,7 @@ async function claude(prompt, { json = false, search = false } = {}) {
     const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': AI.ckey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
     if (r.ok) {
+      logUsage(body.model, j.usage || {}, opt);
       const blocks = j.content || []; const src = [];
       for (const b of blocks) {
         if (b.type === 'web_search_tool_result' && Array.isArray(b.content)) for (const x of b.content) if (x.url) src.push({ t: x.title || x.url, u: x.url });
@@ -798,6 +801,63 @@ async function claude(prompt, { json = false, search = false } = {}) {
   }
   throw last;
 }
+/* ===== مراقبة رصيد Claude: يُسجَّل استهلاك كل طلب ويُحسب ثمنه التقديري ===== */
+const PRICES = [['fable', 8, 40], ['opus', 4, 20], ['sonnet', 2, 10], ['haiku', 0.1, 0.5]];   // دولار لكل مليون رمز (إدخال، إخراج)
+const SEARCH_PRICE = 0.01;                                                                       // دولار لكل بحث
+function priceOf(model) { const p = store.get('prices', {}); if (p[model]) return p[model]; const d = PRICES.find(x => String(model).includes(x[0])) || PRICES[2]; return [d[1], d[2]] }
+function costOf(u) { const [pi, po] = priceOf(u.m); return (u.i * pi + u.cw * pi * 1.25 + u.cr * pi * 0.1 + u.o * po) / 1e6 + u.s * SEARCH_PRICE }
+function logUsage(model, us, opt) {
+  const u = { t: Date.now(), m: model, k: opt.task || 'test', b: opt.book || '', i: us.input_tokens || 0, o: us.output_tokens || 0, cw: us.cache_creation_input_tokens || 0, cr: us.cache_read_input_tokens || 0, s: (us.server_tool_use || {}).web_search_requests || 0 };
+  u.c = +costOf(u).toFixed(5);
+  const L0 = store.get('usage', []); L0.push(u); store.set('usage', L0.slice(-3000));
+  const rem = remaining(); const th = store.get('lowbal', 2);
+  if (rem != null && rem < th) toast(rem <= 0 ? 'الرصيد التقديري لـClaude نفد؛ اشحن الحساب' : `تنبيه: الرصيد التقديري لـClaude نحو ${usd(rem)}`);
+}
+function remaining() { const b = store.get('balance', null); if (!b) return null; return b.amount - store.get('usage', []).filter(u => u.t > b.at).reduce((x, u) => x + u.c, 0) }
+const usd = n => '$' + AN((Math.round(n * 100) / 100).toFixed(2));
+const TASKN = { tk: 'التشكيل', sum: 'التلخيص', ext: 'المقارنة بكتب خارج التطبيق', test: 'التجربة' };
+V.usage = () => {
+  setTitle('رصيد Claude');
+  const U = store.get('usage', []), b = store.get('balance', null), rem = remaining(), th = store.get('lowbal', 2);
+  const now = Date.now(), day = 864e5, sum = f => U.filter(f).reduce((x, u) => x + u.c, 0);
+  const since = b ? sum(u => u.t > b.at) : 0;
+  const byTask = Object.keys(TASKN).map(k => [k, sum(u => u.k === k), U.filter(u => u.k === k).length]).filter(x => x[2]);
+  const mx = Math.max(0.0001, ...byTask.map(x => x[1]));
+  M.innerHTML = `<h2 class="sec">رصيد Claude</h2>
+  <section class="hero" style="margin:0 0 14px;border-radius:14px"><div><p>الرصيد التقديري المتبقي</p><h2 style="font-size:52px">${rem == null ? '—' : usd(rem)}</h2>
+   <p>${b ? `من ${usd(b.amount)} أدخلتها في ${new Date(b.at).toLocaleDateString('ar-SA-u-ca-gregory')}، وصُرف منها نحو ${usd(since)}` : 'أدخل رصيدك الحالي أدناه ليحسب التطبيق ما يبقى منه.'}</p></div></section>
+  ${rem != null && rem < th ? `<p class="inst"><b>${rem <= 0 ? 'نفد الرصيد التقديري' : 'الرصيد قارب النفاد'}</b> — اشحن الحساب من صفحة الفوترة.</p>` : ''}
+  <div class="grp">الرصيد الحالي كما في حسابك</div>
+  <p class="note">لا تتيح Anthropic قراءة الرصيد من التطبيق، فانظره في صفحة الفوترة ثم أدخله هنا، ويطرح التطبيق منه ثمن كل طلب يرسله: <a href="https://platform.claude.com/settings/billing" target="_blank" rel="noopener">https://platform.claude.com/settings/billing</a></p>
+  <div class="row"><input type="search" inputmode="decimal" id="bal" placeholder="مثال: 20.00" value="${b ? b.amount : ''}"><button class="more" style="margin:0" id="balS">احفظ الرصيد</button></div>
+  <div class="row"><label class="ck">نبّهني إذا قلّ عن $<input type="search" inputmode="decimal" id="th" value="${th}" style="width:5em;min-height:36px"></label></div>
+  <div class="grp">الاستهلاك</div>
+  <div class="bars"><div><span>اليوم</span><i style="width:100%;background:none"></i><small>${usd(sum(u => u.t > now - day))}</small></div><div><span>آخر ٧ أيام</span><i style="width:100%;background:none"></i><small>${usd(sum(u => u.t > now - 7 * day))}</small></div><div><span>آخر ٣٠ يومًا</span><i style="width:100%;background:none"></i><small>${usd(sum(u => u.t > now - 30 * day))}</small></div></div>
+  ${byTask.length ? `<p class="lead" style="margin:4px 0">حسب العمل:</p><div class="bars">${byTask.map(([k, c, n]) => `<div><span>${TASKN[k]} <small>(${AN(n)})</small></span><i style="width:${c / mx * 100}%"></i><small>${usd(c)}</small></div>`).join('')}</div>` : '<p class="lead">لم يُرسل طلب إلى Claude بعد.</p>'}
+  ${U.length ? `<details><summary class="grp">آخر الطلبات</summary><ul class="list">${U.slice(-40).reverse().map(u => `<li style="padding:6px 0;font-size:max(16px,calc(var(--fs) * .7))">${new Date(u.t).toLocaleString('ar-SA-u-ca-gregory', { dateStyle: 'short', timeStyle: 'short' })} — ${TASKN[u.k] || u.k}${u.b && metaOf(u.b) ? ' في «' + esc(metaOf(u.b).s || metaOf(u.b).t) + '»' : ''} — ${AN(u.i + u.cr + u.cw)} رمز إدخال و${AN(u.o)} إخراج${u.s ? ' و' + AN(u.s) + ' بحث' : ''} — ${usd(u.c)}</li>`).join('')}</ul></details>` : ''}
+  <p class="note">الثمن تقديري بأسعار Anthropic المعلنة: Sonnet ‏٢ دولار لكل مليون رمز إدخال و١٠ للإخراج، وOpus ‏٤ و٢٠، وHaiku ‏٠٫١ و٠٫٥، والبحث في الإنترنت ١٠ دولارات لكل ألف بحث. وقد يختلف قليلًا عما في حسابك، فطابِقه بالفوترة بين حين وآخر.</p>
+  <div class="grp">الفاتورة الفعلية من حسابك (اختياري)</div>
+  <p class="note">بمفتاح إدارة (يبدأ بـ sk-ant-admin) يجلب التطبيق تكلفة آخر ٣٠ يومًا من Anthropic نفسها. ولا يُنشأ مفتاح الإدارة إلا بعد إعداد منظمة في الحساب: <a href="https://platform.claude.com/settings/organization" target="_blank" rel="noopener">https://platform.claude.com/settings/organization</a></p>
+  <div class="row"><input type="password" id="adk" autocomplete="off" placeholder="sk-ant-admin…" value="${esc(store.get('adminkey', ''))}"><button class="chip" id="adGo">اجلب التكلفة الفعلية</button></div><p class="lead" id="adOut"></p>
+  <div class="row"><button class="chip" id="clr">امسح سجل الاستهلاك</button></div>`;
+  $('#balS').onclick = () => { const v = parseFloat(String($('#bal').value).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace('٫', '.')); if (!(v >= 0)) { toast('اكتب رقمًا'); return } store.set('balance', { amount: v, at: Date.now() }); toast('حُفظ الرصيد'); V.usage() };
+  $('#th').onchange = () => { const v = parseFloat($('#th').value); if (v >= 0) store.set('lowbal', v) };
+  $('#clr').onclick = () => { if ($('#clr').dataset.sure !== '1') { $('#clr').dataset.sure = '1'; $('#clr').textContent = 'اضغط للتأكيد'; return } store.set('usage', []); V.usage() };
+  $('#adGo').onclick = async () => {
+    const k = $('#adk').value.trim(); store.set('adminkey', k); if (!k) return; $('#adOut').textContent = 'يجلب…';
+    try {
+      const end = new Date(), start = new Date(Date.now() - 30 * 864e5); let total = 0, page = null;
+      for (let n = 0; n < 5; n++) {
+        const r = await fetch(`https://api.anthropic.com/v1/organizations/cost_report?starting_at=${start.toISOString().slice(0, 10)}T00:00:00Z&ending_at=${end.toISOString().slice(0, 19)}Z&bucket_width=1d${page ? '&page=' + encodeURIComponent(page) : ''}`, { headers: { 'x-api-key': k, 'anthropic-version': '2026-10-21', 'anthropic-dangerous-direct-browser-access': 'true' } });
+        const j = await r.json(); if (!r.ok) throw new Error((j.error && j.error.message) || r.status);
+        for (const bk of j.data || []) for (const x of bk.results || []) total += parseFloat(x.amount || 0);
+        if (!j.has_more) break; page = j.next_page;
+      }
+      $('#adOut').textContent = `تكلفة آخر ٣٠ يومًا في حسابك: ${usd(total / 100)}`;
+    } catch (e) { $('#adOut').textContent = 'تعذّر الجلب: ' + arErr(e) + '. وقد لا تسمح Anthropic بهذا الطلب من المتصفح؛ فالمعتمد حينئذٍ صفحة الفوترة.' }
+  };
+};
+
 /* يختار المزوّد، ويعيد المحاولة بالآخر عند التعذّر إن وُجد مفتاحه */
 async function ai(prompt, opt = {}) {
   const order = AI.prov === 'gemini' ? ['gemini', 'claude'] : ['claude', 'gemini'];
@@ -843,7 +903,7 @@ async function doTashkeel(bk, e, btn, quiet) {
   for (const gr of groups) {
     k++; if (btn) btn.textContent = `يشكّل… ${AN(k)}/${AN(groups.length)}`;
     try {
-      const r = await ai('شكّل النصوص العربية الآتية تشكيلًا تامًّا صحيحًا على قواعد العربية وضبط الأعلام المعروف، كما تُضبط كتب التراث المحققة.\nالشرط: لا تغيّر أي حرف، ولا تحذف شيئًا ولا تضف شيئًا، ولا تغيّر الترقيم ولا الأقواس ولا الرموز؛ أضف الحركات فقط.\nأعد JSON بالصورة {"p":[...]} فيه النصوص بالعدد نفسه والترتيب نفسه.\n\n' + JSON.stringify(gr.map(x => x[1])), { json: true });
+      const r = await ai('شكّل النصوص العربية الآتية تشكيلًا تامًّا صحيحًا على قواعد العربية وضبط الأعلام المعروف، كما تُضبط كتب التراث المحققة.\nالشرط: لا تغيّر أي حرف، ولا تحذف شيئًا ولا تضف شيئًا، ولا تغيّر الترقيم ولا الأقواس ولا الرموز؛ أضف الحركات فقط.\nأعد JSON بالصورة {"p":[...]} فيه النصوص بالعدد نفسه والترتيب نفسه.\n\n' + JSON.stringify(gr.map(x => x[1])), { json: true, task: 'tk', book: bk.id });
       const j = parseJSON(r.text); const arr = j && Array.isArray(j.p) ? j.p : [];
       gr.forEach(([o, t], i) => { const v = arr[i]; if (typeof v === 'string' && bare(v) === bare(t)) { done[o] = v; ok++ } else bad++ });
       await aiPut(key, done);
@@ -857,7 +917,7 @@ async function doSummary(bk, e, box, quiet) {
   if (box) box.innerHTML = '<p class="note">يلخّص…</p>';
   let text = (await unitParas(bk, e)).map(x => x[1]).join('\n'); if (text.length > 120000) text = text.slice(0, 120000);
   try {
-    const r = await ai(`لخّص هذا ${e.k === 'b' ? 'الترجمة' : 'الفصل'} بعنوان «${e.t}» من كتاب «${bk.m.t}» لـ${bk.m.a}.\nاكتب نقاطًا موجزة (من ٣ إلى ١٠ بحسب طول النص) بعربية فصيحة، ملتزمًا بما في النص وحده، بلا زيادة ولا حكم من عندك، وانسب كل قول إلى قائله كما في النص.\nثم اذكر أبرز الأعلام والأماكن والسنين المذكورة.\nأعد JSON: {"points":["..."],"names":"..."}\n\nالنص:\n${text}`, { json: true });
+    const r = await ai(`لخّص هذا ${e.k === 'b' ? 'الترجمة' : 'الفصل'} بعنوان «${e.t}» من كتاب «${bk.m.t}» لـ${bk.m.a}.\nاكتب نقاطًا موجزة (من ٣ إلى ١٠ بحسب طول النص) بعربية فصيحة، ملتزمًا بما في النص وحده، بلا زيادة ولا حكم من عندك، وانسب كل قول إلى قائله كما في النص.\nثم اذكر أبرز الأعلام والأماكن والسنين المذكورة.\nأعد JSON: {"points":["..."],"names":"..."}\n\nالنص:\n${text}`, { json: true, task: 'sum', book: bk.id });
     const j = parseJSON(r.text); if (!j || !j.points) throw new Error('رد غير مفهوم');
     const s = { points: j.points, names: j.names || '', at: Date.now() }; await aiPut(`ai/${bk.id}/${e.i}/sum`, s);
     const b2 = document.getElementById('ai-' + e.i); if (b2) showSum(b2, s, bk, e.i, true);
@@ -878,7 +938,7 @@ async function doExternal(bk, e, box) {
 المطلوب: قارن ما فيه بما في كتب التراث الأخرى (غير هذا الكتاب) التي تتناول ${e.k === 'b' ? 'صاحب الترجمة' : 'الموضوع نفسه'}، مستعينًا بالبحث في المكتبة الشاملة (shamela.ws) وتطبيق تراث (turath.io). ويمكنك قراءة نتائج البحث في تراث من هذا الرابط: https://api.turath.io/search?q=${encodeURIComponent(q)}&ver=3
 اكتب نقاطًا، كل نقطة تبدأ باسم الكتاب ومؤلفه، ثم ما يتفق فيه مع هذا النص، وما يزيده عليه أو يخالفه فيه، باختصار، مع رابط الموضع إن وجدته.
 ثم سطرًا أخيرًا بعنوان «الخلاصة» يبين أهم الفروق.
-لا تذكر كتابًا ولا نقلًا لم تجده فعلًا في البحث، ولا تنسب إلى أحد قولًا لم تره. واكتب بالعربية.`, { search: true });
+لا تذكر كتابًا ولا نقلًا لم تجده فعلًا في البحث، ولا تنسب إلى أحد قولًا لم تره. واكتب بالعربية.`, { search: true, task: 'ext', book: bk.id });
     const src = r.src || [];
     const s = { text: r.text, src, at: Date.now() }; await aiPut(`ai/${bk.id}/${e.i}/ext`, s);
     const b2 = document.getElementById('ai-' + e.i); if (b2) { const w = b2.querySelector('#extw'); if (w) w.remove(); showExt(b2, s, bk, e.i) }
@@ -914,8 +974,9 @@ V.settings = () => {
   <label class="fld">المزوّد الأول<select id="gp" style="width:100%"><option value="claude">Claude (من Anthropic)</option><option value="gemini">Gemini (من Google)</option></select></label>
   <div class="grp">Claude</div>
   <label class="fld">مفتاح Claude API<input id="ck" type="password" autocomplete="off" value="${esc(AI.ckey)}" placeholder="يبدأ بـ sk-ant-"></label>
-  <p class="note">المفتاح من: <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">https://console.anthropic.com/settings/keys</a><br>والرصيد يُشحن من: <a href="https://console.anthropic.com/settings/billing" target="_blank" rel="noopener">https://console.anthropic.com/settings/billing</a><br>اشتراك Claude في التطبيق (Pro أو Max) لا يشمل الواجهة البرمجية؛ لها رصيد مستقل مدفوع مسبقًا.</p>
+  <p class="note">المفتاح من: <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">https://platform.claude.com/settings/keys</a><br>والرصيد يُشحن من: <a href="https://platform.claude.com/settings/billing" target="_blank" rel="noopener">https://platform.claude.com/settings/billing</a><br>اشتراك Claude في التطبيق (Pro أو Max) لا يشمل الواجهة البرمجية؛ لها رصيد مستقل مدفوع مسبقًا.</p>
   <label class="fld">نموذج Claude<input id="cm" value="${esc(AI.cmodel)}"></label>
+  <button class="chip" data-gou="usage">رصيد Claude واستهلاكه ←</button>
   <div class="grp">Gemini</div>
   <label class="fld">مفتاح Gemini API<input id="gk" type="password" autocomplete="off" value="${esc(AI.key)}" placeholder="الصق المفتاح هنا"></label>
   <p class="note">المفتاح من: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">https://aistudio.google.com/apikey</a><br>والاشتراك في تطبيق Gemini لا يشمل الواجهة البرمجية؛ فعّل الدفع للمشروع من: <a href="https://aistudio.google.com/usage" target="_blank" rel="noopener">https://aistudio.google.com/usage</a></p>
@@ -928,7 +989,7 @@ V.settings = () => {
   </div>
   <div class="row"><button class="more" style="margin:0" id="gsave">حفظ</button><button class="chip" id="gtest">جرّب</button></div><p class="lead" id="gst"></p>
   <p class="note">المقارنة بكتب خارج التطبيق تكون بطلب منك فقط، لأنها تبحث في الإنترنت. والتشكيل يُقبل فقط إذا طابقت حروفه النص الأصلي حرفًا بحرف، وإلا بقيت الفقرة على أصلها.</p>`;
-  $('#gp').value = AI.prov;
+  $('#gp').value = AI.prov; M.querySelector('[data-gou]').onclick = () => go('usage');
   const save = () => { AI.prov = $('#gp').value; AI.ckey = $('#ck').value.trim(); AI.cmodel = $('#cm').value.trim() || 'claude-sonnet-5-5'; AI.key = $('#gk').value.trim(); AI.model = $('#gm').value.trim() || 'gemini-3.8-flash'; AI.fallback = $('#gf').checked; AI.show = $('#gs').checked; AI.autoTk = $('#gt').checked; AI.autoSum = $('#gsum').checked; store.set('ai', AI) };
   $('#gsave').onclick = () => { save(); toast('حُفظت الإعدادات') };
   $('#gtest').onclick = async () => { save(); const out = []; $('#gst').textContent = 'يجرّب…';
@@ -1115,7 +1176,7 @@ async function route() {
     return V.book(bk);
   }
   scrollTo(0, 0);
-  (['home', 'compare', 'add', 'fav', 'about', 'storage', 'settings'].includes(h) ? V[h] : V.home)();
+  (['home', 'compare', 'add', 'fav', 'about', 'storage', 'settings', 'usage'].includes(h) ? V[h] : V.home)();
 }
 $('#back').onclick = () => history.length > 1 ? history.back() : go('home');
 $('#homeB').onclick = () => go('home');

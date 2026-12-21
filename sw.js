@@ -1,5 +1,5 @@
 // عامل الخدمة: يحفظ واجهة التطبيق، ويحفظ كل جزء عند أول فتح ليعمل بلا اتصال
-const V='maqruat-v5';
+const V='maqruat-v6';
 const CORE=['./','index.html','app.js','idb.js','search-worker.js','import-worker.js','books.json','config.json','manifest.webmanifest','icon-192.png','icon-512.png','data/index.json'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(CORE.map(u=>new Request(u,{cache:'reload'})))).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==V&&k!=='maqruat-books').map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
