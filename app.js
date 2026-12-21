@@ -1,7 +1,7 @@
 /* مقروءات — جرد وتكنيش
    مكتبة لقراءة كتب التراث: قراءة متواصلة، وموضوعات، ومقارنات، وإضافة مقروء جديد */
 {
-const APPV = '٢.٥';
+const APPV = '٢.٦';
 const $ = s => document.querySelector(s), M = $('#main');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const AN = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
@@ -337,12 +337,13 @@ V.storage = async () => {
   try { const e = await navigator.storage.estimate(); $('#est').innerHTML = `<p class="note">يستعمل التطبيق نحو ${MB(e.usage || 0)} من مساحة جهازك.</p>` } catch (e) { }
   let h = '';
   for (const m of META) {
+    if (m.kind === 'pdf') { const sz = m.size || 0; h += `<li><div style="padding:10px 4px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="nm" style="flex:1;font-size:max(20px,calc(var(--fs) * .88))">${esc(m.t)}<br><small style="color:var(--mut)">PDF — ${MB(sz)}</small></span><button class="chip" data-rmp="${m.id}">احذف</button></div></li>`; continue }
     let bk; try { bk = await loadBook(m.id) } catch (e) { continue }
     const loc = await onDevice(bk); const sz = m.sz || []; const hb = [...loc].reduce((x, c) => x + (sz[c] || 0), 0);
     h += `<li><div style="padding:10px 4px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="nm" style="flex:1;font-size:max(20px,calc(var(--fs) * .88))">${esc(m.s || m.t)}<br><small style="color:var(--mut)">${loc.size ? (m.prog ? MB(hb) : `${AN(loc.size)} من ${AN(bk.chunks)} فصلًا — ${MB(hb)}`) : 'لا شيء على الجهاز'}</small></span>${loc.size ? `<button class="chip" data-rm="${m.id}">أزل</button>` : ''}</div></li>`;
   }
   if (!$('#sl')) return; $('#sl').innerHTML = h;
-  $('#sl').onclick = async e => { const b = e.target.closest('[data-rm]'); if (!b) return; if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'اضغط للتأكيد'; return } const bk = await loadBook(b.dataset.rm); await removeBook(bk); toast('أُزيل'); V.storage() };
+  $('#sl').onclick = async e => { const bp = e.target.closest('[data-rmp]'); if (bp) { if (bp.dataset.sure !== '1') { bp.dataset.sure = '1'; bp.textContent = 'اضغط للتأكيد'; return } await removePdf(bp.dataset.rmp); V.storage(); return } const b = e.target.closest('[data-rm]'); if (!b) return; if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'اضغط للتأكيد'; return } const bk = await loadBook(b.dataset.rm); await removeBook(bk); toast('أُزيل'); V.storage() };
 };
 
 /* ===== الفهرس ===== */
@@ -593,11 +594,11 @@ async function runTopic(bk, T) {
 const CMP = { mode: 'topic', name: '', from: 'siyar', T: { cur: null }, books: null, res: null, st: '' };
 V.compare = () => {
   setTitle('المقارنات');
-  if (!CMP.books) CMP.books = META.map(m => m.id);
+  if (!CMP.books) CMP.books = TEXTM().map(m => m.id);
   CMP.books = CMP.books.filter(id => metaOf(id));
   M.innerHTML = `<h2 class="sec">المقارنات</h2><p class="lead">قارن موضوعًا أو مسألة أو ترجمة علمٍ بين كتب مكتبتك. يقترح التطبيق كل كتبك، وتختار منها ما تشاء، ولك أن تضيف كتبًا أخرى من «مقروء جديد».</p>
   <nav class="stabs"><button id="mTopic" ${CMP.mode === 'topic' ? 'aria-current="page"' : ''}>موضوع أو مسألة</button><button id="mPerson" ${CMP.mode === 'person' ? 'aria-current="page"' : ''}>ترجمة علم</button></nav>
-  <div class="grp">الكتب المقارَن بينها</div><div class="chips" id="cbks">${META.map(m => `<label class="ck"><input type="checkbox" value="${m.id}" ${CMP.books.includes(m.id) ? 'checked' : ''}>${esc(m.s || m.t)}</label>`).join('')}<button class="chip" data-go="add">+ كتاب آخر</button></div>
+  <div class="grp">الكتب المقارَن بينها</div><div class="chips" id="cbks">${TEXTM().map(m => `<label class="ck"><input type="checkbox" value="${m.id}" ${CMP.books.includes(m.id) ? 'checked' : ''}>${esc(m.s || m.t)}</label>`).join('')}<button class="chip" data-go="add">+ كتاب آخر</button></div>
   <div id="cin"></div><p class="lead" id="cst" aria-live="polite">${esc(CMP.st)}</p><div class="pbar" id="cpb" hidden><i></i></div><div id="cout"></div>`;
   $('#mTopic').onclick = () => { CMP.mode = 'topic'; CMP.res = null; CMP.st = ''; V.compare() };
   $('#mPerson').onclick = () => { CMP.mode = 'person'; CMP.res = null; CMP.st = ''; V.compare() };
@@ -678,6 +679,7 @@ V.add = () => {
   setTitle('مقروء جديد');
   M.innerHTML = `<h2 class="sec">مقروء جديد</h2><p class="lead">أضف كتابًا إلى مقروءاتك ليصير له ما لغيره: قراءة متواصلة، وموضوعات، ومقارنات. يُحفظ في جهازك ويُقرأ بلا اتصال.</p>
   <div class="inst"><b>جلب كتاب برابط من الإنترنت</b><p>الصق رابط ملف الكتاب (PDF أو Word أو EPUB أو نص)، أو رابط مشاركة من Dropbox أو Google Drive أو GitHub.</p><form id="urlF" class="row"><input type="search" id="urlIn" inputmode="url" placeholder="https://…" dir="ltr"><button class="more" style="margin:0">اجلب</button></form></div>
+  <label class="ck" style="margin:0 0 10px"><input type="checkbox" id="pdfAs" ${store.get('pdfasis', false) ? 'checked' : ''}>أضف ملفات PDF كما هي صفحاتٍ مصوّرة دون استخراج نصها</label>
   <nav class="stabs" id="atabs"><button id="aCat" aria-current="page">الفهرس المفتوح</button><button id="aDbx">Dropbox</button><button id="aGd">Google Drive</button><button id="aFile">ملف عندك</button></nav><div id="abox"></div>
   <p class="lead" id="ist" aria-live="polite"></p><div class="pbar" id="ipb" hidden><i></i></div>`;
   const cat = async () => {
@@ -695,12 +697,13 @@ V.add = () => {
   const file = () => {
     $('#abox').innerHTML = `<p class="note">ملف نصي (.txt أو .md) أو نص من OpenITI. تُعرف العناوين بأسطر تبدأ بـ«باب» أو «فصل» أو «كتاب» أو «ذكر» أو بعلامة #، وكل سطر غيرها فقرة.</p>
     <label class="fld">عنوان الكتاب<input id="ft"></label><label class="fld">المؤلف<input id="fa"></label><label class="fld">الطبعة أو المصدر (اختياري)<input id="fe"></label>
-    <div class="row"><input type="file" id="ff" accept=".txt,.md,.markdown,text/plain"><button class="more" style="margin:0" id="fgo">أضف</button></div>`;
-    $('#fgo').onclick = () => { const f = $('#ff').files[0]; if (!f) { toast('اختر الملف'); return } startImport({ t: $('#ft').value.trim() || f.name.replace(/\.\w+$/, ''), a: $('#fa').value.trim() || '—', ed: $('#fe').value.trim(), src: 'ملف من جهازك', file: f }) };
+    <div class="row"><input type="file" id="ff" accept=".txt,.md,.markdown,.pdf,.docx,.epub,.html,.htm,text/plain,application/pdf"><button class="more" style="margin:0" id="fgo">أضف</button></div>`;
+    $('#fgo').onclick = () => { const f = $('#ff').files[0]; if (!f) { toast('اختر الملف'); return } importBlob(f, f.name, Object.assign({ src: 'ملف من جهازك', ed: $('#fe').value.trim() }, $('#ft').value.trim() ? { t: $('#ft').value.trim() } : {}, $('#fa').value.trim() ? { a: $('#fa').value.trim() } : {})) };
   };
   const tab = id => document.querySelectorAll('#atabs button').forEach(b => b.id === id ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   $('#aCat').onclick = () => { tab('aCat'); cat() }; $('#aFile').onclick = () => { tab('aFile'); file() };
   $('#aDbx').onclick = () => { tab('aDbx'); store.set('addtab', 'dbx'); dbxView($('#abox')) }; $('#aGd').onclick = () => { tab('aGd'); store.set('addtab', 'gd'); gdView($('#abox')) };
+  $('#pdfAs').onchange = () => store.set('pdfasis', $('#pdfAs').checked);
   $('#urlF').onsubmit = e => { e.preventDefault(); const u = $('#urlIn').value.trim(); if (u) importURL(u) };
   const t0 = store.get('addtab', 'cat'); if (t0 === 'dbx') $('#aDbx').click(); else if (t0 === 'gd') $('#aGd').click(); else cat();
 };
@@ -732,6 +735,7 @@ async function blobToText(blob, name) {
   const isPDF = head[0] === 0x25 && head[1] === 0x50 && head[2] === 0x44 && head[3] === 0x46;
   const isZip = head[0] === 0x50 && head[1] === 0x4b;
   if (isPDF || /\.pdf$/.test(n) || /pdf/.test(ty)) {
+    if (store.get('pdfasis', false)) throw new Error('SCANNED');
     istat('يقرأ نص ملف PDF… (يُحمَّل قارئ PDF أول مرة)');
     await loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
@@ -749,7 +753,7 @@ async function blobToText(blob, name) {
       if (buf) paras.push(buf);
       out += linesToOI(paras, p); ibar(p / pdf.numPages); if (p % 10 === 0) istat(`يقرأ PDF… صفحة ${AN(p)} من ${AN(pdf.numPages)}`);
     }
-    if (chars < pdf.numPages * 30) throw new Error('هذا PDF مصوَّر بلا طبقة نص، فلا يمكن استخراج نصه هنا');
+    if (chars < pdf.numPages * 30) { const er = new Error('SCANNED'); throw er }
     return out;
   }
   if (/\.docx$/.test(n) || (isZip && /word/.test(ty))) {
@@ -782,8 +786,10 @@ async function blobToText(blob, name) {
 }
 async function importBlob(blob, name, info) {
   try {
-    const text = await blobToText(blob, name);
-    await startImport(Object.assign({ t: (name || 'كتاب').replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '), a: '—', ed: '' }, info, { file: new File([text], 'book.txt', { type: 'text/plain' }) }));
+    const title = (name || 'كتاب').replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+    let text;
+    try { text = await blobToText(blob, name) } catch (e) { if (e.message === 'SCANNED') return savePdf(blob, Object.assign({ t: title, a: '—', ed: '' }, info)); throw e }
+    await startImport(Object.assign({ t: title, a: '—', ed: '' }, info, { file: new File([text], 'book.txt', { type: 'text/plain' }) }));
   } catch (e) { istat('تعذّرت الإضافة: ' + e.message) }
 }
 /* --- الروابط --- */
@@ -912,6 +918,88 @@ async function gdImport(f) {
   } catch (e) { istat('تعذّرت الإضافة: ' + (e.message === 'nokey' ? 'اضبط ربط Google Drive أولًا من تبويب Google Drive' : arErr(e))) }
 }
 
+/* ===== كتب PDF المصوّرة: تُحفظ كما هي وتُقرأ صفحاتٍ ===== */
+const TEXTM = () => META.filter(m => m.kind !== 'pdf');
+async function pdfLib() {
+  await loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  return pdfjsLib;
+}
+/* يفتح الملف من الجهاز بقراءة الأجزاء التي يحتاجها فقط، فلا يُحمَّل الملف الكبير كله في الذاكرة */
+async function openPdf(blob) {
+  const lib = await pdfLib();
+  const first = new Uint8Array(await blob.slice(0, 65536).arrayBuffer());
+  const tr = new lib.PDFDataRangeTransport(blob.size, first);
+  tr.requestDataRange = (b, e) => blob.slice(b, e).arrayBuffer().then(buf => tr.onDataRange(b, new Uint8Array(buf)));
+  return lib.getDocument({ range: tr, disableAutoFetch: true, disableStream: true, rangeChunkSize: 262144 }).promise;
+}
+async function savePdf(blob, info) {
+  istat('يحفظ ملف PDF كما هو صفحاتٍ مصوّرة…');
+  const id = 'p' + Date.now().toString(36);
+  let pages = 0; try { const d = await openPdf(blob); pages = d.numPages; d.destroy() } catch (e) { throw new Error('الملف ليس PDF صالحًا') }
+  await idbPut('pdf/' + id, blob);
+  const mb = myBooks(); mb.push({ id, t: info.t, a: info.a || '—', ed: info.ed || '', src: info.src || '', base: 'pdf:' + id, kind: 'pdf', pages, size: blob.size, user: 1 }); store.set('mybooks', mb);
+  await loadMeta(); toast('أُضيف الكتاب PDF كما هو'); go('b-' + id);
+}
+async function removePdf(id) { await idbDel('pdf/' + id); await idbDelPrefix('ocr/' + id + '/'); store.set('mybooks', myBooks().filter(x => x.id !== id)); await loadMeta(); toast('حُذف الكتاب') }
+V.pdfBook = m => {
+  setTitle(m.t);
+  const pg = store.get('pdfpos', {})[m.id];
+  M.innerHTML = `<section class="hero"><div><h2>${esc(m.t)}</h2><p>${esc(m.a)}${m.src ? ' — من ' + esc(m.src) : ''}</p><div class="stats"><span><b>${AN(m.pages)}</b> صفحة</span><span><b>${MB(m.size || 0)}</b></span></div></div><div class="cvwrap">${coverHTML(m, META.indexOf(m), true)}<button class="cvbtn" id="cvSet">صورة غلاف من جهازك</button></div></section>
+  <div class="grid"><button class="tile main" data-go="b-${m.id}-${pg ? 'p-' + pg : 'read'}"><b>${pg ? 'تابع القراءة' : 'اقرأ الكتاب'}</b><span>${pg ? 'من الصفحة ' + AN(pg) : 'صفحاتٍ مصوّرة كما في الأصل'}</span></button></div>
+  <div class="inst"><b>كتاب PDF مصوّر</b><p>يُقرأ صفحاتٍ كما هو، ومحفوظ في جهازك (${MB(m.size || 0)}). وفي القراءة زر «انسخ نص الصفحة» يستخرج نص الصفحة الظاهرة بـClaude، فيمكنك نسخه.</p><button class="chip" id="delPdf">احذف الكتاب من جهازي ومقروءاتي</button></div>`;
+  M.onclick = e => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go) };
+  fillCovers(); $('#cvSet').onclick = () => pickCover(m.id, () => V.pdfBook(m));
+  $('#delPdf').onclick = async () => { const d = $('#delPdf'); if (d.dataset.sure !== '1') { d.dataset.sure = '1'; d.textContent = 'اضغط مرة أخرى لتأكيد الحذف'; return } await removePdf(m.id); go('home') };
+};
+const PV = { on: false, zoom: 1, close() { if (this.doc) { try { this.doc.destroy() } catch (e) { } } this.doc = null; this.on = false; if (this.obs) this.obs.disconnect(); clearInterval(this.tick) } };
+async function pdfReader(m, start) {
+  setTitle(m.t, 'PDF');
+  M.innerHTML = '<p class="lead">يفتح الكتاب…</p>';
+  let blob; try { blob = await idbGet('pdf/' + m.id) } catch (e) { }
+  if (!blob) { M.innerHTML = '<p class="lead">الملف غير موجود في هذا الجهاز.</p>'; return }
+  let doc; try { doc = await openPdf(blob) } catch (e) { M.innerHTML = '<p class="lead">تعذّر فتح الملف.</p>'; return }
+  PV.close(); PV.doc = doc; PV.on = true; PV.zoom = store.get('pdfzoom.' + m.id, 1);
+  const p1 = await doc.getPage(1); const vp1 = p1.getViewport({ scale: 1 }); const ratio = vp1.height / vp1.width;
+  M.innerHTML = `<div class="row" style="position:sticky;top:64px;z-index:5;background:var(--bg);padding:4px 0"><span id="pgn" class="chip" style="display:inline-flex;align-items:center">ص ١ / ${AN(doc.numPages)}</span><input type="search" inputmode="numeric" id="pgo" placeholder="اذهب إلى صفحة" style="width:9em;flex:none"><button class="chip" id="ocrB">انسخ نص الصفحة</button></div>
+   <div id="pdfv" style="overflow-x:auto"><div id="pdfin" style="margin:0 auto"></div></div><div id="ocrBox"></div>`;
+  const inner = $('#pdfin'); const W = () => Math.min(M.clientWidth, 1000) * PV.zoom;
+  inner.innerHTML = Array.from({ length: doc.numPages }, (_, i) => `<div class="pp" data-p="${i + 1}" style="position:relative;margin:0 auto 8px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.2)"><span style="position:absolute;inset:auto 6px 4px auto;color:#999;font-size:12px">${AN(i + 1)}</span></div>`).join('');
+  const size = () => { inner.style.width = W() + 'px'; for (const d of inner.children) { d.style.width = W() + 'px'; d.style.height = W() * ratio + 'px' } };
+  size();
+  const rendered = new Map();
+  const render = async d => {
+    const n = +d.dataset.p; if (rendered.get(n) === PV.zoom) return; rendered.set(n, PV.zoom);
+    try { const page = await doc.getPage(n); const vp = page.getViewport({ scale: 1 }); const s = W() / vp.width * Math.min(2, devicePixelRatio || 1); const v2 = page.getViewport({ scale: s });
+      const cv = document.createElement('canvas'); cv.width = v2.width; cv.height = v2.height; cv.style.cssText = 'width:100%;height:100%;display:block';
+      await page.render({ canvasContext: cv.getContext('2d'), viewport: v2 }).promise; const old = d.querySelector('canvas'); if (old) old.remove(); d.prepend(cv) } catch (e) { rendered.delete(n) }
+  };
+  const vis = new Set();
+  PV.obs = new IntersectionObserver(es => { for (const e of es) { const d = e.target, n = +d.dataset.p; if (e.isIntersecting) { vis.add(n); render(d) } else { vis.delete(n); if (rendered.has(n) && Math.abs(n - cur()) > 4) { const c = d.querySelector('canvas'); if (c) c.remove(); rendered.delete(n) } } } }, { rootMargin: '800px 0px' });
+  for (const d of inner.children) PV.obs.observe(d);
+  const cur = () => { let best = 1, bd = 1e9; for (const d of inner.children) { const r = d.getBoundingClientRect(); const dd = Math.abs(r.top - 90); if (r.bottom > 90 && dd < bd) { bd = dd; best = +d.dataset.p } if (r.top > innerHeight) break } return best };
+  const goPage = n => { const d = inner.children[Math.max(1, Math.min(doc.numPages, n)) - 1]; if (d) scrollTo(0, d.getBoundingClientRect().top + scrollY - 110) };
+  PV.tick = setInterval(() => { if (!$('#pgn')) return; const c = cur(); $('#pgn').textContent = `ص ${AN(c)} / ${AN(doc.numPages)}`; const pos = store.get('pdfpos', {}); if (pos[m.id] !== c) { pos[m.id] = c; store.set('pdfpos', pos) } }, 1200);
+  PV.zoomTo = (z, live) => { z = Math.max(0.6, Math.min(4, z)); const c = cur(); PV.zoom = z; size(); if (!live) { store.set('pdfzoom.' + m.id, z); rendered.clear(); for (const d of inner.children) { const cv = d.querySelector('canvas'); if (cv && !vis.has(+d.dataset.p)) cv.remove() } for (const n of vis) render(inner.children[n - 1]) } goPage(c) };
+  $('#pgo').onchange = () => { const n = parseInt(String($('#pgo').value).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))); if (n) goPage(n); $('#pgo').value = '' };
+  $('#ocrB').onclick = async () => {
+    const n = cur(); const box = $('#ocrBox'); const key = `ocr/${m.id}/${n}`;
+    const show = t => { box.innerHTML = `<div class="card" style="position:fixed;bottom:66px;left:8px;right:8px;max-height:48vh;overflow:auto;z-index:25;box-shadow:0 4px 18px rgba(0,0,0,.3)"><div class="src"><span>نص الصفحة ${AN(n)} (آلي، فراجعه)</span></div><div class="tx">${esc(t).replace(/\n/g, '<br>')}</div><div class="acts"><button id="ocC">نسخ</button><button id="ocX">إغلاق</button></div></div>`; $('#ocC').onclick = () => copyT(t + `\n\n[${m.t}، ص${n}]`); $('#ocX').onclick = () => box.innerHTML = '' };
+    const have = await aiGet(key); if (have) return show(have);
+    if (!AI.ckey) { needKeyMsg(); return }
+    box.innerHTML = '<p class="note" style="position:fixed;bottom:66px;left:8px;right:8px;z-index:25;background:var(--card)">يستخرج Claude نص الصفحة…</p>';
+    try {
+      const page = await doc.getPage(n); const vp = page.getViewport({ scale: 1 }); const v2 = page.getViewport({ scale: 1600 / vp.width });
+      const cv = document.createElement('canvas'); cv.width = v2.width; cv.height = v2.height; await page.render({ canvasContext: cv.getContext('2d'), viewport: v2 }).promise;
+      const b64 = cv.toDataURL('image/jpeg', 0.85).split(',')[1];
+      const r = await claude([{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64 } }, { type: 'text', text: 'انقل النص العربي في صورة هذه الصفحة من كتاب، كما هو حرفيًّا بترتيبه، مع التشكيل إن وُجد في الصورة، بلا تعليق ولا زيادة. اجعل الحواشي بعد خط فاصل «———» إن وُجدت.' }], { task: 'ocr', book: m.id });
+      await aiPut(key, r.text); show(r.text);
+    } catch (e) { box.innerHTML = `<p class="note">تعذّر الاستخراج: ${esc(arErr(e))}</p>` }
+  };
+  $('#dock').classList.add('on');
+  if (start) setTimeout(() => goPage(start), 50);
+}
+
 /* تشغيل عامل الإضافة مرة واحدة */
 function importRun(msg, onp) {
   return new Promise((resolve, reject) => {
@@ -991,7 +1079,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function claude(prompt, opt = {}) {
   const { json = false, search = false } = opt;
   if (!AI.ckey) throw new Error('nokey');
-  const body = { model: AI.cmodel || 'claude-sonnet-5-5', max_tokens: search ? 8000 : 16000, messages: [{ role: 'user', content: prompt + (json ? '\n\nأعد JSON صحيحًا فقط، بلا أي كلام قبله أو بعده.' : '') }] };
+  const body = { model: AI.cmodel || 'claude-sonnet-5-5', max_tokens: search ? 8000 : 16000, messages: [{ role: 'user', content: Array.isArray(prompt) ? prompt : prompt + (json ? '\n\nأعد JSON صحيحًا فقط، بلا أي كلام قبله أو بعده.' : '') }] };
   if (search) body.tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: 6 }, { type: 'web_fetch_20250910', name: 'web_fetch', max_uses: 4 }];
   let last;
   for (let t = 0; t < 4; t++) {
@@ -1027,7 +1115,7 @@ function logUsage(model, us, opt) {
 }
 function remaining() { const b = store.get('balance', null); if (!b) return null; return b.amount - store.get('usage', []).filter(u => u.t > b.at).reduce((x, u) => x + u.c, 0) }
 const usd = n => '$' + AN((Math.round(n * 100) / 100).toFixed(2));
-const TASKN = { tk: 'التشكيل', sum: 'التلخيص', ext: 'المقارنة بكتب خارج التطبيق', url: 'جلب نص صفحة', test: 'التجربة' };
+const TASKN = { tk: 'التشكيل', sum: 'التلخيص', ext: 'المقارنة بكتب خارج التطبيق', url: 'جلب نص صفحة', ocr: 'نص صفحات PDF', test: 'التجربة' };
 V.usage = () => {
   setTitle('رصيد Claude');
   const U = store.get('usage', []), b = store.get('balance', null), rem = remaining(), th = store.get('lowbal', 2);
@@ -1329,13 +1417,13 @@ function anchor() { for (const p of document.querySelectorAll('#rd [data-o], .ca
 function restore(a) { if (!a || !a.p.isConnected) return; const r = a.p.getBoundingClientRect(); scrollBy(0, r.top + a.f * r.height - 70) }
 function setFS(v, save = true) { v = Math.round(Math.max(FMIN, Math.min(FMAX, v)) * 2) / 2; const a = anchor(); FS = v; document.documentElement.style.setProperty('--fs', FS + 'px'); document.documentElement.classList.toggle('big', FS > 30); restore(a); if (save) store.set('fs', FS) }
 setFS(FS, false);
-$('#fMin').onclick = () => { setFS(FS - 2); toast('حجم الخط ' + AN(FS)) };
-$('#fMax').onclick = () => { setFS(FS + 2); toast('حجم الخط ' + AN(FS)) };
+$('#fMin').onclick = () => { if (PV.on) return PV.zoomTo(PV.zoom / 1.2); setFS(FS - 2); toast('حجم الخط ' + AN(FS)) };
+$('#fMax').onclick = () => { if (PV.on) return PV.zoomTo(PV.zoom * 1.2); setFS(FS + 2); toast('حجم الخط ' + AN(FS)) };
 $('#aTop').onclick = () => scrollTo(0, 0);
 let pinch = null; const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-addEventListener('touchstart', e => { if (e.touches.length === 2) { pinch = { d: dist(e.touches), fs: FS }; if (auto.on) auto.toggle() } }, { passive: true });
-addEventListener('touchmove', e => { if (pinch && e.touches.length === 2) { e.preventDefault(); setFS(pinch.fs * dist(e.touches) / pinch.d, false) } }, { passive: false });
-addEventListener('touchend', e => { if (pinch && e.touches.length < 2) { pinch = null; store.set('fs', FS) } }, { passive: true });
+addEventListener('touchstart', e => { if (e.touches.length === 2) { pinch = { d: dist(e.touches), fs: FS, z: PV.zoom }; if (auto.on) auto.toggle() } }, { passive: true });
+addEventListener('touchmove', e => { if (pinch && e.touches.length === 2) { e.preventDefault(); if (PV.on) PV.zoomTo(pinch.z * dist(e.touches) / pinch.d, true); else setFS(pinch.fs * dist(e.touches) / pinch.d, false) } }, { passive: false });
+addEventListener('touchend', e => { if (pinch && e.touches.length < 2) { pinch = null; if (PV.on) PV.zoomTo(PV.zoom); else store.set('fs', FS) } }, { passive: true });
 let gfs = FS;
 addEventListener('gesturestart', e => { e.preventDefault(); gfs = FS }, { passive: false });
 addEventListener('gesturechange', e => { e.preventDefault(); setFS(gfs * e.scale, false) }, { passive: false });
@@ -1368,7 +1456,7 @@ async function forceUpdate() { toast('يجري التحديث…'); try { const 
 /* ---------- التوجيه */
 const OLD = ['sira', 'events', 'zuhd', 'bida', 'qult', 'bios', 'khul', 'women', 'wafayat', 'search', 'topics'];
 async function route() {
-  if (auto.on) auto.toggle();
+  if (auto.on) auto.toggle(); PV.close();
   let h = location.hash.slice(1) || 'home', m;
   if ((m = h.match(/^u-(\d+)(?:-(\d+))?$/))) h = `b-siyar-u-${m[1]}${m[2] ? '-' + m[2] : ''}`;       // روابط الإصدار السابق
   else if ((m = h.match(/^ev-(\d+)$/))) h = 'b-siyar-ev-' + m[1];
@@ -1377,6 +1465,7 @@ async function route() {
   if ((m = h.match(/^b-([a-z0-9]+)(?:-(.*))?$/))) {
     const id = m[1], rest = m[2] || '';
     if (!metaOf(id)) return go('home');
+    if (metaOf(id).kind === 'pdf') { scrollTo(0, 0); const r2 = rest.match(/^p-(\d+)$/); return rest === 'read' || r2 ? pdfReader(metaOf(id), r2 ? +r2[1] : null) : V.pdfBook(metaOf(id)) }
     let bk; try { bk = await openBook(id) } catch (e) { return }
     scrollTo(0, 0);
     let r;
