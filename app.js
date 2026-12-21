@@ -1,7 +1,7 @@
 /* مقروءات — جرد وتكنيش
    مكتبة لقراءة كتب التراث: قراءة متواصلة، وموضوعات، ومقارنات، وإضافة مقروء جديد */
 {
-const APPV = '٢.٤';
+const APPV = '٢.٥';
 const $ = s => document.querySelector(s), M = $('#main');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const AN = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
@@ -677,10 +677,11 @@ let CAT = null; const IMP = { busy: false };
 V.add = () => {
   setTitle('مقروء جديد');
   M.innerHTML = `<h2 class="sec">مقروء جديد</h2><p class="lead">أضف كتابًا إلى مقروءاتك ليصير له ما لغيره: قراءة متواصلة، وموضوعات، ومقارنات. يُحفظ في جهازك ويُقرأ بلا اتصال.</p>
-  <nav class="stabs"><button id="aCat" aria-current="page">من الفهرس المفتوح</button><button id="aFile">من ملف عندك</button></nav><div id="abox"></div>
+  <div class="inst"><b>جلب كتاب برابط من الإنترنت</b><p>الصق رابط ملف الكتاب (PDF أو Word أو EPUB أو نص)، أو رابط مشاركة من Dropbox أو Google Drive أو GitHub.</p><form id="urlF" class="row"><input type="search" id="urlIn" inputmode="url" placeholder="https://…" dir="ltr"><button class="more" style="margin:0">اجلب</button></form></div>
+  <nav class="stabs" id="atabs"><button id="aCat" aria-current="page">الفهرس المفتوح</button><button id="aDbx">Dropbox</button><button id="aGd">Google Drive</button><button id="aFile">ملف عندك</button></nav><div id="abox"></div>
   <p class="lead" id="ist" aria-live="polite"></p><div class="pbar" id="ipb" hidden><i></i></div>`;
   const cat = async () => {
-    $('#aCat').setAttribute('aria-current', 'page'); $('#aFile').removeAttribute('aria-current');
+    store.set('addtab', 'cat');
     $('#abox').innerHTML = `<p class="note">فهرس مشروع OpenITI المفتوح: أكثر من ثمانية آلاف كتاب من التراث العربي، أكثرها من نسخ المكتبة الشاملة ونحوها.</p><div class="row"><input type="search" id="cq" placeholder="ابحث بعنوان الكتاب أو اسم المؤلف…"></div><ul class="list" id="cl"><li class="lead">يجري تحميل الفهرس…</li></ul>`;
     try { CAT = CAT || await fetchJSON('catalog.json') } catch (e) { $('#cl').innerHTML = '<li class="lead">تعذّر تحميل الفهرس. تحقق من الاتصال.</li>'; return }
     CAT.forEach(r => r.n2 = r.n2 || norm(r[0] + ' ' + r[1]));
@@ -692,14 +693,225 @@ V.add = () => {
     $('#cl').onclick = e => { const b = e.target.closest('[data-add]'); if (!b) return; const r = CAT[+b.dataset.add]; startImport({ t: r[0], a: r[1], d: r[2], ed: r[5], src: 'مشروع OpenITI', size: r[4] * 2, url: 'https://raw.githubusercontent.com/OpenITI/' + r[3] }) };
   };
   const file = () => {
-    $('#aFile').setAttribute('aria-current', 'page'); $('#aCat').removeAttribute('aria-current');
     $('#abox').innerHTML = `<p class="note">ملف نصي (.txt أو .md) أو نص من OpenITI. تُعرف العناوين بأسطر تبدأ بـ«باب» أو «فصل» أو «كتاب» أو «ذكر» أو بعلامة #، وكل سطر غيرها فقرة.</p>
     <label class="fld">عنوان الكتاب<input id="ft"></label><label class="fld">المؤلف<input id="fa"></label><label class="fld">الطبعة أو المصدر (اختياري)<input id="fe"></label>
     <div class="row"><input type="file" id="ff" accept=".txt,.md,.markdown,text/plain"><button class="more" style="margin:0" id="fgo">أضف</button></div>`;
     $('#fgo').onclick = () => { const f = $('#ff').files[0]; if (!f) { toast('اختر الملف'); return } startImport({ t: $('#ft').value.trim() || f.name.replace(/\.\w+$/, ''), a: $('#fa').value.trim() || '—', ed: $('#fe').value.trim(), src: 'ملف من جهازك', file: f }) };
   };
-  $('#aCat').onclick = cat; $('#aFile').onclick = file; cat();
+  const tab = id => document.querySelectorAll('#atabs button').forEach(b => b.id === id ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  $('#aCat').onclick = () => { tab('aCat'); cat() }; $('#aFile').onclick = () => { tab('aFile'); file() };
+  $('#aDbx').onclick = () => { tab('aDbx'); store.set('addtab', 'dbx'); dbxView($('#abox')) }; $('#aGd').onclick = () => { tab('aGd'); store.set('addtab', 'gd'); gdView($('#abox')) };
+  $('#urlF').onsubmit = e => { e.preventDefault(); const u = $('#urlIn').value.trim(); if (u) importURL(u) };
+  const t0 = store.get('addtab', 'cat'); if (t0 === 'dbx') $('#aDbx').click(); else if (t0 === 'gd') $('#aGd').click(); else cat();
 };
+/* ===== جلب الكتب من Dropbox وGoogle Drive والروابط، وتحويل الصيغ إلى نص ===== */
+const SELF_URL = location.origin + location.pathname.replace(/index\.html$/, '');
+const BOOK_EXT = /\.(txt|md|markdown|pdf|docx|epub|html?|mARkdown)$|\.(completed|inProgress)$|-ara\d$/i;
+const SCRIPTS = {};
+function loadScript(src) { if (!SCRIPTS[src]) SCRIPTS[src] = new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => { delete SCRIPTS[src]; rej(new Error('تعذّر تحميل مكتبة')) }; document.head.appendChild(s) }); return SCRIPTS[src] }
+function istat(t) { const s = $('#ist'); if (s) s.textContent = t; const pb = $('#ipb'); if (pb) pb.hidden = false }
+function ibar(p) { const i = $('#ipb i'); if (i) i.style.width = Math.min(100, p * 100) + '%' }
+async function readBlob(res, total) {
+  if (!res.body) return res.blob();
+  const rd = res.body.getReader(); const parts = []; let got = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; if (total) ibar(got / total); istat('يجلب… ' + MB(got)) }
+  return new Blob(parts, { type: res.headers.get('content-type') || '' });
+}
+/* يحوّل الملف إلى نص على صيغة OpenITI مبسطة: «### |» للعناوين، و«#» للفقرات، وعلامات الصفحات */
+const HEADRX = /^(باب|فصل|كتاب|الباب|الفصل|ذكر|المبحث|المطلب|الجزء|المقدمة|مقدمة|خاتمة|الخاتمة)(\s|:|$)/;
+function oiHead() { return '######OpenITI#\n#META#Header#End#\n' }
+function linesToOI(lines, page) {
+  let out = '';
+  for (let l of lines) { l = l.replace(/\s+/g, ' ').trim(); if (!l) continue; if (l.length < 90 && HEADRX.test(l) && !/[.،]$/.test(l)) out += '### | ' + l + '\n'; else out += '# ' + l + '\n' }
+  if (page) out += 'PageV01P' + String(page).padStart(3, '0') + '\n';
+  return out;
+}
+async function blobToText(blob, name) {
+  const n = (name || '').toLowerCase(), ty = blob.type || '';
+  const head = new Uint8Array(await blob.slice(0, 5).arrayBuffer());
+  const isPDF = head[0] === 0x25 && head[1] === 0x50 && head[2] === 0x44 && head[3] === 0x46;
+  const isZip = head[0] === 0x50 && head[1] === 0x4b;
+  if (isPDF || /\.pdf$/.test(n) || /pdf/.test(ty)) {
+    istat('يقرأ نص ملف PDF… (يُحمَّل قارئ PDF أول مرة)');
+    await loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    const pdf = await pdfjsLib.getDocument({ data: await blob.arrayBuffer() }).promise;
+    let out = oiHead(), chars = 0;
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const tc = await (await pdf.getPage(p)).getTextContent(); const lines = []; let cur = '', lastY = null;
+      for (const it of tc.items) { const y = it.transform ? Math.round(it.transform[5]) : 0; if (lastY !== null && Math.abs(y - lastY) > 3) { lines.push(cur); cur = '' } cur += (cur && !cur.endsWith(' ') ? ' ' : '') + it.str; lastY = y; if (it.hasEOL) { lines.push(cur); cur = ''; lastY = null } }
+      if (cur) lines.push(cur);
+      for (let k = 0; k < lines.length; k++) lines[k] = lines[k].normalize('NFKC').replace(/ا([أإآ])ل/g, 'ال$1');   // تصحيح «لأ» المفكوكة في ملفات PDF
+      chars += lines.join('').length;
+      // يضم الأسطر المتتابعة فقرات: السطر الذي لا ينتهي بنقطة يتصل بما بعده
+      const paras = []; let buf = '';
+      for (const l of lines) { const t = l.trim(); if (!t) continue; buf += (buf ? ' ' : '') + t; if (/[.:؟!»"]$/.test(t) || (t.length < 90 && HEADRX.test(t))) { paras.push(buf); buf = '' } }
+      if (buf) paras.push(buf);
+      out += linesToOI(paras, p); ibar(p / pdf.numPages); if (p % 10 === 0) istat(`يقرأ PDF… صفحة ${AN(p)} من ${AN(pdf.numPages)}`);
+    }
+    if (chars < pdf.numPages * 30) throw new Error('هذا PDF مصوَّر بلا طبقة نص، فلا يمكن استخراج نصه هنا');
+    return out;
+  }
+  if (/\.docx$/.test(n) || (isZip && /word/.test(ty))) {
+    istat('يقرأ ملف Word…'); await loadScript('https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js');
+    const r = await mammoth.extractRawText({ arrayBuffer: await blob.arrayBuffer() });
+    return oiHead() + linesToOI(r.value.split(/\n+/));
+  }
+  if (/\.epub$/.test(n) || (isZip && /epub/.test(ty))) {
+    istat('يقرأ ملف EPUB…'); await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js');
+    const z = await JSZip.loadAsync(await blob.arrayBuffer());
+    const cont = await z.file('META-INF/container.xml').async('string');
+    const opfPath = cont.match(/full-path="([^"]+)"/)[1]; const base = opfPath.replace(/[^/]*$/, '');
+    const opf = await z.file(opfPath).async('string');
+    const man = {}; for (const m of opf.matchAll(/<item\b[^>]*>/g)) { const id = (m[0].match(/id="([^"]+)"/) || [])[1], h = (m[0].match(/href="([^"]+)"/) || [])[1]; if (id && h) man[id] = h }
+    let out = oiHead();
+    for (const m of opf.matchAll(/<itemref\b[^>]*idref="([^"]+)"/g)) {
+      const f = z.file(base + decodeURIComponent(man[m[1]] || '')); if (!f) continue;
+      const doc = new DOMParser().parseFromString(await f.async('string'), 'text/html');
+      for (const el of doc.body.querySelectorAll('h1,h2,h3,h4,p,div:not(:has(p,div,h1,h2,h3))')) { const t = el.textContent.replace(/\s+/g, ' ').trim(); if (!t) continue; out += /^H/.test(el.tagName) ? '### ' + '|'.repeat(Math.min(3, +el.tagName[1] || 2)) + ' ' + t + '\n' : '# ' + t + '\n' }
+    }
+    return out;
+  }
+  const text = await blob.text();
+  if (/<html|<body|<p[\s>]/i.test(text.slice(0, 3000)) && !text.includes('#META#')) {
+    const doc = new DOMParser().parseFromString(text, 'text/html'); let out = oiHead();
+    for (const el of doc.body.querySelectorAll('h1,h2,h3,h4,p')) { const t = el.textContent.replace(/\s+/g, ' ').trim(); if (t) out += /^H/.test(el.tagName) ? '### | ' + t + '\n' : '# ' + t + '\n' }
+    return out;
+  }
+  return text;
+}
+async function importBlob(blob, name, info) {
+  try {
+    const text = await blobToText(blob, name);
+    await startImport(Object.assign({ t: (name || 'كتاب').replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '), a: '—', ed: '' }, info, { file: new File([text], 'book.txt', { type: 'text/plain' }) }));
+  } catch (e) { istat('تعذّرت الإضافة: ' + e.message) }
+}
+/* --- الروابط --- */
+function gdIdOf(u) { const m = u.match(/\/d\/([\w-]{20,})/) || u.match(/[?&]id=([\w-]{20,})/); return m && m[1] }
+async function importURL(u) {
+  let url = u.trim(), name = decodeURIComponent((url.split('?')[0].split('/').pop() || 'كتاب'));
+  try {
+    if (/drive\.google\.com|docs\.google\.com/.test(url)) { const id = gdIdOf(url); if (!id) throw new Error('رابط Google Drive غير مفهوم'); return gdImport({ id, name: '', mimeType: /docs\.google\.com\/document/.test(url) ? 'application/vnd.google-apps.document' : '' }) }
+    if (/dropbox\.com/.test(url)) { url = url.replace('www.dropbox.com', 'dl.dropboxusercontent.com').replace(/([?&])dl=0/, '$1').replace(/[?&]$/, '') }
+    const gh = url.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/blob\/(.+)$/); if (gh) url = `https://raw.githubusercontent.com/${gh[1]}/${gh[2]}`;
+    istat('يجلب الرابط…');
+    let res;
+    try { res = await fetch(url) } catch (e) { throw new Error('CORS') }
+    if (!res.ok) throw new Error('تعذّر الجلب (' + res.status + ')');
+    const cd = res.headers.get('content-disposition') || ''; const m = cd.match(/filename\*?=(?:UTF-8'')?"?([^";]+)/i); if (m) name = decodeURIComponent(m[1]);
+    const blob = await readBlob(res, +res.headers.get('content-length') || 0);
+    await importBlob(blob, name, { src: url });
+  } catch (e) {
+    if (e.message === 'CORS') {
+      istat('');
+      const s = $('#ist'); if (s) s.innerHTML = `هذا الموقع لا يسمح للتطبيقات بجلب ملفاته مباشرة. نزّل الملف إلى جهازك ثم أضفه من «ملف عندك»، أو ضعه في Dropbox أو Google Drive وأضفه من هناك.${AI.ckey ? ' وإن كان الرابط صفحة مقالة أو فصلًا قصيرًا، فيمكن أن يجلب Claude نصها: <button class="chip" id="viaC">اجلب النص بواسطة Claude</button>' : ''}`;
+      const vc = $('#viaC'); if (vc) vc.onclick = async () => { istat('يجلب Claude نص الصفحة…'); try { const r = await claude(`اجلب الصفحة ${u} بأداة الجلب، ثم انقل نصها العربي الأصلي كاملًا كما هو حرفيًّا بلا تلخيص ولا تعليق ولا زيادة. اجعل كل عنوان في سطر يبدأ بـ «### | » وكل فقرة في سطر يبدأ بـ «# ».`, { search: true, task: 'url' }); await startImport({ t: name, a: '—', src: u, file: new File([oiHead() + r.text], 'book.txt') }) } catch (x) { istat('تعذّر: ' + arErr(x)) } };
+    } else istat('تعذّرت الإضافة: ' + e.message);
+  }
+}
+/* --- Dropbox: ربط بـ OAuth PKCE دون خادم --- */
+const DBX = { get key() { return store.get('dbxkey', '') }, get tok() { return store.get('dbxtok', null) } };
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+async function dbxLogin() {
+  const v = b64u(crypto.getRandomValues(new Uint8Array(32))); sessionStorage.setItem('dbxv', v);
+  const ch = b64u(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)));
+  location.href = `https://www.dropbox.com/oauth2/authorize?client_id=${encodeURIComponent(DBX.key)}&response_type=code&code_challenge=${ch}&code_challenge_method=S256&token_access_type=offline&redirect_uri=${encodeURIComponent(SELF_URL)}&state=dbx`;
+}
+async function dbxReturn() {
+  const q = new URLSearchParams(location.search); if (q.get('state') !== 'dbx' || !q.get('code')) return false;
+  try {
+    const r = await fetch('https://api.dropboxapi.com/oauth2/token', { method: 'POST', body: new URLSearchParams({ code: q.get('code'), grant_type: 'authorization_code', client_id: DBX.key, redirect_uri: SELF_URL, code_verifier: sessionStorage.getItem('dbxv') || '' }) });
+    const j = await r.json(); if (!r.ok) throw new Error(j.error_description || j.error);
+    store.set('dbxtok', { a: j.access_token, r: j.refresh_token, exp: Date.now() + (j.expires_in - 60) * 1000 }); toast('رُبط حساب Dropbox');
+  } catch (e) { toast('تعذّر ربط Dropbox: ' + e.message) }
+  history.replaceState(null, '', SELF_URL + '#add'); store.set('addtab', 'dbx'); return true;
+}
+async function dbxToken() {
+  const t = DBX.tok; if (!t) throw new Error('nolink'); if (Date.now() < t.exp) return t.a;
+  const r = await fetch('https://api.dropboxapi.com/oauth2/token', { method: 'POST', body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: t.r, client_id: DBX.key }) });
+  const j = await r.json(); if (!r.ok) { store.set('dbxtok', null); throw new Error('nolink') }
+  t.a = j.access_token; t.exp = Date.now() + (j.expires_in - 60) * 1000; store.set('dbxtok', t); return t.a;
+}
+async function dbxApi(path, body) { const r = await fetch('https://api.dropboxapi.com/2/' + path, { method: 'POST', headers: { Authorization: 'Bearer ' + await dbxToken(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); const j = await r.json(); if (!r.ok) throw new Error(j.error_summary || r.status); return j }
+function setupBox(title, steps, field, val) {
+  return `<div class="inst"><b>${title}</b><ol style="margin:6px 0;padding-inline-start:1.3em;line-height:1.7">${steps.map(s => `<li>${s}</li>`).join('')}</ol><label class="fld">${field}<input id="kIn" dir="ltr" value="${esc(val)}"></label><button id="kSave">احفظ واربط</button></div>`;
+}
+const lnk = u => `<a href="${u}" target="_blank" rel="noopener" dir="ltr">${u}</a>`;
+async function dbxView(box, path) {
+  if (!DBX.key) {
+    box.innerHTML = setupBox('ربط Dropbox (مرة واحدة)', [`افتح صفحة تطبيقات المطوّرين في Dropbox: ${lnk('https://www.dropbox.com/developers/apps')} واستعمل تطبيقك الذي أنشأته لـ«فهرس»، أو أنشئ تطبيقًا جديدًا (Scoped access، Full Dropbox).`, 'في تبويب Permissions فعّل: files.metadata.read و files.content.read ثم اضغط Submit.', `في تبويب Settings، تحت OAuth 2 › Redirect URIs أضف هذا الرابط بالضبط: <code dir="ltr">${esc(SELF_URL)}</code>`, 'وفي الصفحة نفسها اجعل «Allow public clients (Implicit Grant & PKCE)» على Allow.', 'انسخ App key من أعلى صفحة Settings والصقه هنا.'], 'App key', '');
+    $('#kSave').onclick = () => { const k = $('#kIn').value.trim(); if (!k) return; store.set('dbxkey', k); dbxLogin() }; return;
+  }
+  if (!DBX.tok) { box.innerHTML = `<div class="inst"><b>Dropbox</b><p>اربط حسابك ليعرض التطبيق مجلداتك، فتختار منها الكتب.</p><button id="dbxGo">اربط حساب Dropbox</button> <button class="chip" id="dbxReset">غيّر App key</button></div>`; $('#dbxGo').onclick = dbxLogin; $('#dbxReset').onclick = () => { store.set('dbxkey', ''); dbxView(box) }; return }
+  path = path ?? store.get('dbxpath', '/كتب');
+  box.innerHTML = `<div class="row"><input type="search" id="dq" placeholder="ابحث في Dropbox باسم الكتاب…"><button class="chip" id="dqGo">ابحث</button></div><p class="note" id="dpath" dir="auto"></p><ul class="list" id="dl"><li class="lead">يجري الفتح…</li></ul><button class="chip" id="dbxOut">افصل حساب Dropbox</button>`;
+  $('#dbxOut').onclick = () => { store.set('dbxtok', null); dbxView(box) };
+  const show = (entries, label, up) => {
+    $('#dpath').textContent = label;
+    const items = entries.filter(e => e['.tag'] === 'folder' || BOOK_EXT.test(e.name)).sort((a, b) => (a['.tag'] === 'folder' ? 0 : 1) - (b['.tag'] === 'folder' ? 0 : 1) || a.name.localeCompare(b.name, 'ar'));
+    $('#dl').innerHTML = (up != null ? `<li><button class="it" data-up="1"><span class="nm">↰ رجوع</span></button></li>` : '') + (items.length ? items.map((e, i) => `<li><button class="it" data-i="${i}"><span class="n">${e['.tag'] === 'folder' ? '📁' : '📄'}</span><span class="nm">${esc(e.name)}</span><span class="meta">${e.size ? MB(e.size) : ''}</span></button></li>`).join('') : '<li class="lead">لا كتب بصيغة مدعومة هنا.</li>');
+    $('#dl').onclick = ev => { if (ev.target.closest('[data-up]')) { dbxView(box, up); return } const b = ev.target.closest('[data-i]'); if (!b) return; const e = items[+b.dataset.i]; if (e['.tag'] === 'folder') dbxView(box, e.path_display); else dbxImport(e) };
+  };
+  try {
+    let j; try { j = await dbxApi('files/list_folder', { path: path === '/' ? '' : path, limit: 2000 }) } catch (e) { if (/not_found/.test(e.message) && path !== '') { store.set('dbxpath', ''); return dbxView(box, '') } throw e }
+    let ents = j.entries; while (j.has_more && ents.length < 6000) { j = await dbxApi('files/list_folder/continue', { cursor: j.cursor }); ents = ents.concat(j.entries) }
+    store.set('dbxpath', path); show(ents, 'المجلد: ' + (path || '/'), path ? path.replace(/\/[^/]*$/, '') : null);
+  } catch (e) { if (e.message === 'nolink') return dbxView(box); $('#dl').innerHTML = `<li class="lead">تعذّر الفتح: ${esc(e.message)}</li>` }
+  const doQ = async () => { const q = $('#dq').value.trim(); if (!q) return; $('#dl').innerHTML = '<li class="lead">يبحث…</li>'; try { const j = await dbxApi('files/search_v2', { query: q, options: { max_results: 100, file_status: 'active' } }); show(j.matches.map(m => m.metadata.metadata), `نتائج «${q}»`, path) } catch (e) { $('#dl').innerHTML = `<li class="lead">تعذّر البحث: ${esc(e.message)}</li>` } };
+  $('#dqGo').onclick = doQ; $('#dq').onkeydown = e => { if (e.key === 'Enter') doQ() };
+}
+async function dbxImport(e) {
+  try {
+    istat(`يجلب «${e.name}» من Dropbox…`);
+    const r = await fetch('https://content.dropboxapi.com/2/files/download', { method: 'POST', headers: { Authorization: 'Bearer ' + await dbxToken(), 'Dropbox-API-Arg': JSON.stringify({ path: e.id }).replace(/[\u007f-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')) } });
+    if (!r.ok) throw new Error('تعذّر التنزيل (' + r.status + ')');
+    await importBlob(await readBlob(r, e.size), e.name, { src: 'Dropbox' });
+  } catch (x) { istat('تعذّرت الإضافة: ' + x.message) }
+}
+/* --- Google Drive: ربط بخدمة هوية Google --- */
+const GD = { tok: null, exp: 0 };
+async function gdToken(interactive = true) {
+  if (GD.tok && Date.now() < GD.exp) return GD.tok;
+  const cid = store.get('gdcid', ''); if (!cid) throw new Error('nokey');
+  await loadScript('https://accounts.google.com/gsi/client');
+  return new Promise((res, rej) => {
+    const c = google.accounts.oauth2.initTokenClient({ client_id: cid, scope: 'https://www.googleapis.com/auth/drive.readonly', callback: r => { if (r.error) rej(new Error(r.error)); else { GD.tok = r.access_token; GD.exp = Date.now() + (r.expires_in - 60) * 1000; store.set('gdlinked', 1); res(GD.tok) } }, error_callback: e => rej(new Error(e.type || 'تعذّر الربط')) });
+    c.requestAccessToken({ prompt: store.get('gdlinked', 0) ? '' : 'consent' });
+  });
+}
+async function gdApi(url) { const r = await fetch('https://www.googleapis.com/drive/v3/' + url, { headers: { Authorization: 'Bearer ' + await gdToken() } }); if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error((j.error && j.error.message) || r.status) } return r }
+async function gdView(box, folder) {
+  if (!store.get('gdcid', '')) {
+    box.innerHTML = setupBox('ربط Google Drive (مرة واحدة)', [`أنشئ مشروعًا في Google Cloud: ${lnk('https://console.cloud.google.com/projectcreate')}`, `فعّل فيه Google Drive API: ${lnk('https://console.cloud.google.com/apis/library/drive.googleapis.com')}`, `اضبط شاشة الموافقة (External) واكتب اسم التطبيق «مقروءات»: ${lnk('https://console.cloud.google.com/auth/branding')}`, `أضف بريدك في «Test users» من: ${lnk('https://console.cloud.google.com/auth/audience')}`, `أنشئ معرّف عميل OAuth من نوع Web application: ${lnk('https://console.cloud.google.com/auth/clients/create')} وأضف في Authorized JavaScript origins: <code dir="ltr">${esc(location.origin)}</code>`, 'انسخ Client ID والصقه هنا.'], 'Client ID', '');
+    $('#kSave').onclick = () => { const k = $('#kIn').value.trim(); if (!k) return; store.set('gdcid', k); gdView(box) }; return;
+  }
+  folder = folder || 'root';
+  box.innerHTML = `<div class="row"><input type="search" id="gq" placeholder="ابحث في Google Drive باسم الكتاب…"><button class="chip" id="gqGo">ابحث</button></div><ul class="list" id="gl"><li><button class="more" id="gLink">اربط حساب Google Drive واعرض الملفات</button></li></ul><button class="chip" id="gdReset">غيّر Client ID</button>`;
+  $('#gdReset').onclick = () => { store.set('gdcid', ''); store.set('gdlinked', 0); GD.tok = null; gdView(box) };
+  const list = async (q, label) => {
+    $('#gl').innerHTML = '<li class="lead">يجري الفتح…</li>';
+    try {
+      const fields = 'files(id,name,mimeType,size),nextPageToken';
+      const r = await gdApi(`files?pageSize=500&orderBy=folder,name&fields=${fields}&q=${encodeURIComponent(q + ' and trashed=false')}`); const j = await r.json();
+      const items = j.files.filter(f => f.mimeType === 'application/vnd.google-apps.folder' || f.mimeType === 'application/vnd.google-apps.document' || BOOK_EXT.test(f.name));
+      $('#gl').innerHTML = (folder !== 'root' || label ? `<li><button class="it" data-up="1"><span class="nm">↰ رجوع إلى أعلى</span></button></li>` : '') + (items.length ? items.map((f, i) => `<li><button class="it" data-i="${i}"><span class="n">${f.mimeType.endsWith('folder') ? '📁' : '📄'}</span><span class="nm">${esc(f.name)}</span><span class="meta">${f.size ? MB(+f.size) : ''}</span></button></li>`).join('') : '<li class="lead">لا كتب بصيغة مدعومة هنا.</li>');
+      $('#gl').onclick = ev => { if (ev.target.closest('[data-up]')) { gdView(box, 'root'); setTimeout(() => $('#gLink') && $('#gLink').click(), 0); return } const b = ev.target.closest('[data-i]'); if (!b) return; const f = items[+b.dataset.i]; if (f.mimeType.endsWith('folder')) { folder = f.id; list(`'${f.id}' in parents`) } else gdImport(f) };
+    } catch (e) { $('#gl').innerHTML = `<li class="lead">تعذّر الفتح: ${esc(arErr(e))}</li>` }
+  };
+  $('#gLink').onclick = () => list(`'${folder}' in parents`);
+  const doQ = () => { const q = $('#gq').value.trim().replace(/'/g, "\\'"); if (q) list(`name contains '${q}'`, 1) };
+  $('#gqGo').onclick = doQ; $('#gq').onkeydown = e => { if (e.key === 'Enter') doQ() };
+  if (GD.tok && Date.now() < GD.exp) list(`'${folder}' in parents`);
+}
+async function gdImport(f) {
+  try {
+    istat(`يجلب «${f.name || 'الملف'}» من Google Drive…`);
+    if (!f.name) { const m = await (await gdApi(`files/${f.id}?fields=name,mimeType,size`)).json(); Object.assign(f, m) }
+    const r = f.mimeType === 'application/vnd.google-apps.document' ? await gdApi(`files/${f.id}/export?mimeType=text/plain`) : await gdApi(`files/${f.id}?alt=media`);
+    await importBlob(await readBlob(r, +f.size || 0), f.name + (f.mimeType === 'application/vnd.google-apps.document' ? '.txt' : ''), { src: 'Google Drive' });
+  } catch (e) { istat('تعذّرت الإضافة: ' + (e.message === 'nokey' ? 'اضبط ربط Google Drive أولًا من تبويب Google Drive' : arErr(e))) }
+}
+
 /* تشغيل عامل الإضافة مرة واحدة */
 function importRun(msg, onp) {
   return new Promise((resolve, reject) => {
@@ -815,7 +1027,7 @@ function logUsage(model, us, opt) {
 }
 function remaining() { const b = store.get('balance', null); if (!b) return null; return b.amount - store.get('usage', []).filter(u => u.t > b.at).reduce((x, u) => x + u.c, 0) }
 const usd = n => '$' + AN((Math.round(n * 100) / 100).toFixed(2));
-const TASKN = { tk: 'التشكيل', sum: 'التلخيص', ext: 'المقارنة بكتب خارج التطبيق', test: 'التجربة' };
+const TASKN = { tk: 'التشكيل', sum: 'التلخيص', ext: 'المقارنة بكتب خارج التطبيق', url: 'جلب نص صفحة', test: 'التجربة' };
 V.usage = () => {
   setTitle('رصيد Claude');
   const U = store.get('usage', []), b = store.get('balance', null), rem = remaining(), th = store.get('lowbal', 2);
@@ -1184,7 +1396,7 @@ addEventListener('hashchange', route);
 
 async function loadMeta() { const base = await fetchJSON('books.json'); META = base.concat(myBooks()) }
 (async () => {
-  try { await loadMeta(); route() }
+  try { await loadMeta(); if (await dbxReturn()) { location.hash = '#add' } route() }
   catch (err) { M.innerHTML = '<p class="lead">تعذّر فتح المكتبة. تحقق من الاتصال ثم أعد تحميل الصفحة.</p>' }
 })();
 }
