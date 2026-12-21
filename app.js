@@ -1,7 +1,7 @@
 /* مقروءات — جرد وتكنيش
    مكتبة لقراءة كتب التراث: قراءة متواصلة، وموضوعات، ومقارنات، وإضافة مقروء جديد */
 {
-const APPV = '٢.١';
+const APPV = '٢.٢';
 const $ = s => document.querySelector(s), M = $('#main');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const AN = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
@@ -216,6 +216,20 @@ function setTitle(t, sub) { $('#ttl').innerHTML = esc(t) + '<small>' + esc(sub |
 function go(h) { if (location.hash.slice(1) === h) route(); else location.hash = h }
 const V = {};
 
+/* ===== الأغلفة: غلاف مصمم ببيانات الطبعة، أو صورة يضعها المستخدم من جهازه ===== */
+function coverHTML(m, i, big) {
+  const c = COLORS[i % COLORS.length];
+  return `<span class="cover${big ? ' big' : ''}" data-cv="${m.id}" style="--c:${c}"><i class="cv-t">${esc(m.s || m.t)}</i><i class="cv-a">${esc(m.a)}</i>${m.tah ? `<i class="cv-h">${esc(m.tah)}</i>` : ''}<i class="cv-p">${esc(m.pub || (m.user ? 'مقروء مضاف' : ''))}</i></span>`;
+}
+async function fillCovers() { for (const el of document.querySelectorAll('[data-cv]:not([data-done])')) { el.dataset.done = '1'; const img = await aiGet('cover/' + el.dataset.cv); if (img) { el.classList.add('img'); el.innerHTML = `<img src="${img}" alt="">` } } }
+function pickCover(id, done) {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+  inp.onchange = async () => { const f = inp.files[0]; if (!f) return;
+    try { const bm = await createImageBitmap(f); const h = 520, w = Math.round(bm.width * h / bm.height); const cv = document.createElement('canvas'); cv.width = w; cv.height = h; cv.getContext('2d').drawImage(bm, 0, 0, w, h);
+      await aiPut('cover/' + id, cv.toDataURL('image/jpeg', 0.85)); toast('وُضع الغلاف'); done && done() } catch (e) { toast('تعذّرت قراءة الصورة') } };
+  inp.click();
+}
+
 /* ===== المكتبة ===== */
 V.home = () => {
   setTitle('مقروءات', 'جرد وتكنيش');
@@ -224,7 +238,7 @@ V.home = () => {
   <svg class="seal" viewBox="0 0 120 120" aria-hidden="true"><g fill="none" stroke="#e5bd62" stroke-width="2"><path d="M22 30 Q60 18 60 30 Q60 18 98 30 V96 Q60 84 60 96 Q60 84 22 96Z"/><path d="M60 30 V96"/><path d="M32 44 H52 M32 54 H52 M32 64 H50 M68 44 H88 M68 54 H88 M68 64 H86" opacity=".6"/></g></svg></section>
   <div class="lib">
    <button class="book addbook" data-go="add"><span class="spine">+</span><div><b>مقروء جديد</b><span>أضف كتابًا من فهرس مفتوح فيه آلاف الكتب، أو من ملف عندك</span></div></button>
-   ${META.map((m, i) => `<button class="book" data-go="b-${m.id}"><span class="spine" style="--c:${COLORS[i % COLORS.length]}">${esc((m.s || m.t).split(' ').slice(0, 3).join(' '))}</span><div><b>${esc(m.t)}</b><span>${esc(m.a)}${m.d ? ' (ت ' + AN(m.d) + 'هـ)' : ''}</span>${m.ed ? `<span>${esc(m.ed)}</span>` : ''}${pos[m.id] ? '<em>تابع القراءة ←</em>' : ''}${m.user ? '<em>من مقروءاتك المضافة</em>' : ''}</div></button>`).join('')}
+   ${META.map((m, i) => `<button class="book" data-go="b-${m.id}">${coverHTML(m, i)}<div><b>${esc(m.t)}</b><span>${esc(m.a)}${m.d ? ' (ت ' + AN(m.d) + 'هـ)' : ''}</span>${m.ed ? `<span>${esc(m.ed)}</span>` : ''}${pos[m.id] ? '<em>تابع القراءة ←</em>' : ''}${m.user ? '<em>من مقروءاتك المضافة</em>' : ''}</div></button>`).join('')}
   </div>
   <div class="grid" style="margin-top:14px">
    <button class="tile" data-go="compare"><b>المقارنات</b><span>قارن ترجمة أو موضوعًا أو مسألة بين كتب مكتبتك</span></button>
@@ -234,7 +248,7 @@ V.home = () => {
    <button class="tile" data-go="about"><b>عن التطبيق</b><span>المصادر والطبعات والتحديث والتواصل</span></button>
   </div>${installBox()}`;
   M.onclick = e => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go) };
-  bindInstall();
+  bindInstall(); fillCovers();
 };
 
 /* ===== صفحة الكتاب ===== */
@@ -258,7 +272,7 @@ V.book = bk => {
   }
   const nb = bk.BIOS.length, nh = bk.HEADS.length;
   M.innerHTML = `<section class="hero"><div><h2>${esc(m.t)}</h2><p>${esc(m.a)}${m.d ? ' (ت ' + AN(m.d) + 'هـ)' : ''}${m.ed ? ' — ' + esc(m.ed) : ''}</p>
-   <div class="stats">${nb ? `<span><b>${AN(nb)}</b> ترجمة</span>` : ''}<span><b>${AN(nh)}</b> بابًا وفصلًا</span></div></div></section>
+   <div class="stats">${nb ? `<span><b>${AN(nb)}</b> ترجمة</span>` : ''}<span><b>${AN(nh)}</b> بابًا وفصلًا</span></div></div><div class="cvwrap">${coverHTML(m, META.indexOf(m), true)}<button class="cvbtn" id="cvSet">صورة غلاف من جهازك</button><button class="cvbtn" id="cvDel" hidden>أزل الصورة</button></div></section>
   <div class="grid">
    <button class="tile main" data-go="${pos ? `b-${bk.id}-u-${pos.u}-${pos.o}` : `b-${bk.id}-u-${bk.IDX[0].i}`}"><b>${pos ? 'تابع القراءة' : 'القراءة المتواصلة'}</b><span>${pos ? 'من حيث توقفت: ' + esc((bk.BYU.get(pos.u) || {}).t || '') : 'النص منسقًا ملوّن العناوين، يُقرأ متصلًا من أوله'}</span></button>
    <button class="tile main" data-go="b-${bk.id}-toc"><b>الفهرس</b><span>الأبواب والفصول${nb && nb <= 1500 ? ' والتراجم' : ''}، وتبدأ القراءة من أي موضع</span></button>
@@ -274,7 +288,9 @@ V.book = bk => {
   ${m.user ? `<button class="chip" id="delBook">حذف هذا الكتاب من مقروءاتي نهائيًّا</button>` : ''}`;
   storagePanel(bk);
   M.onclick = e => { const b = e.target.closest('[data-go]'); if (b) { if (b.dataset.go === 'compare') CMP.from = bk.id; go(b.dataset.go) } };
-  bindDel(bk);
+  bindDel(bk); fillCovers();
+  $('#cvSet').onclick = () => pickCover(bk.id, () => V.book(bk));
+  aiGet('cover/' + bk.id).then(x => { const d = $('#cvDel'); if (x && d) { d.hidden = false; d.onclick = async () => { await aiPut('cover/' + bk.id, null); V.book(bk) } } });
 };
 function bindDel(bk) {
   const db = $('#delBook'); if (db) db.onclick = async () => {
