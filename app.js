@@ -1,7 +1,7 @@
 /* مقروءات — جرد وتكنيش
    مكتبة لقراءة كتب التراث: قراءة متواصلة، وموضوعات، ومقارنات، وإضافة مقروء جديد */
 {
-const APPV = '٢.٢';
+const APPV = '٢.٣';
 const $ = s => document.querySelector(s), M = $('#main');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const AN = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
@@ -750,12 +750,14 @@ async function startImport(info) {
 }
 
 /* ===== الذكاء الاصطناعي: التشكيل والتلخيص والمقارنة بكتب خارج التطبيق ===== */
-const AI = Object.assign({ key: '', model: 'gemini-3.8-flash', autoTk: false, autoSum: false, show: true }, store.get('ai', {}));
+const AI = Object.assign({ prov: 'claude', ckey: '', cmodel: 'claude-sonnet-5-5', key: '', model: 'gemini-3.8-flash', fallback: true, autoTk: false, autoSum: false, show: true }, store.get('ai', {}));
+const hasKey = () => !!(AI.prov === 'claude' ? AI.ckey : AI.key) || (AI.fallback && !!(AI.ckey || AI.key));
 const LITE = 'gemini-3.5-flash-lite';
 async function aiGet(k) { try { return await idbGet(k) } catch (e) { return null } }
 async function aiPut(k, v) { try { await idbPut(k, v) } catch (e) { } }
-async function gemini(prompt, { json = false, tools = null } = {}) {
+async function gemini(prompt, { json = false, search = false } = {}) {
   if (!AI.key) throw new Error('nokey');
+  const tools = search ? [{ google_search: {} }, { url_context: {} }] : null;
   const body = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.2 } };
   if (json) body.generationConfig.responseMimeType = 'application/json';
   if (tools) body.tools = tools;
@@ -771,15 +773,62 @@ async function gemini(prompt, { json = false, tools = null } = {}) {
   }
   throw last || new Error('تعذّر الاتصال');
 }
+/* Claude من المتصفح مباشرة، بمفتاح المستخدم */
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function claude(prompt, { json = false, search = false } = {}) {
+  if (!AI.ckey) throw new Error('nokey');
+  const body = { model: AI.cmodel || 'claude-sonnet-5-5', max_tokens: search ? 8000 : 16000, messages: [{ role: 'user', content: prompt + (json ? '\n\nأعد JSON صحيحًا فقط، بلا أي كلام قبله أو بعده.' : '') }] };
+  if (search) body.tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: 6 }, { type: 'web_fetch_20250910', name: 'web_fetch', max_uses: 4 }];
+  let last;
+  for (let t = 0; t < 4; t++) {
+    const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': AI.ckey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) {
+      const blocks = j.content || []; const src = [];
+      for (const b of blocks) {
+        if (b.type === 'web_search_tool_result' && Array.isArray(b.content)) for (const x of b.content) if (x.url) src.push({ t: x.title || x.url, u: x.url });
+        if (b.type === 'text' && Array.isArray(b.citations)) for (const c of b.citations) if (c.url) src.push({ t: c.title || c.url, u: c.url });
+      }
+      const seen = new Set();
+      return { text: blocks.filter(b => b.type === 'text').map(b => b.text).join(''), src: src.filter(x => !seen.has(x.u) && seen.add(x.u)) };
+    }
+    const msg = (j.error && j.error.message) || ('HTTP ' + r.status); last = new Error(msg); last.status = r.status;
+    if ([429, 500, 502, 503, 529].includes(r.status)) { await sleep((+r.headers.get('retry-after') || 2 ** t * 3) * 1000); continue }
+    break;
+  }
+  throw last;
+}
+/* يختار المزوّد، ويعيد المحاولة بالآخر عند التعذّر إن وُجد مفتاحه */
+async function ai(prompt, opt = {}) {
+  const order = AI.prov === 'gemini' ? ['gemini', 'claude'] : ['claude', 'gemini'];
+  const use = order.filter((p, i) => i === 0 || AI.fallback).filter(p => p === 'claude' ? AI.ckey : AI.key);
+  if (!use.length) throw new Error('nokey');
+  let last;
+  for (const p of use) {
+    try { const r = p === 'claude' ? await claude(prompt, opt) : await gemini(prompt, opt); if (p === 'gemini') r.src = ((r.grounding || {}).groundingChunks || []).map(c => c.web).filter(Boolean).map(w => ({ t: w.title || w.uri, u: w.uri })); r.by = p; return r }
+    catch (e) { last = e }
+  }
+  throw new Error(arErr(last));
+}
+function arErr(e) {
+  const m = String(e && e.message || e);
+  if (m === 'nokey') return m;
+  if (/credit balance|billing/i.test(m)) return 'رصيد حساب Claude لا يكفي؛ اشحنه من صفحة الفوترة في Claude Console';
+  if (/quota|rate.?limit|exceeded|RESOURCE_EXHAUSTED|429/i.test(m)) return 'انتهت حصة الاستعمال المتاحة لهذا المفتاح، فأعد بعد قليل أو فعّل الدفع لحساب الواجهة البرمجية';
+  if (/invalid x-api-key|API key not valid|authentication|401|403/i.test(m)) return 'المفتاح غير صحيح، فراجعه في الإعدادات';
+  if (/overloaded|529/i.test(m)) return 'الخدمة مزدحمة الآن، فأعد بعد قليل';
+  if (/Failed to fetch|NetworkError/i.test(m)) return 'تعذّر الاتصال، فتحقق من الإنترنت';
+  return m;
+}
 const bare = s => norm(String(s).replace(/ٱ/g, 'ا')).replace(/[\s\u200c\u200f]+/g, '');
 function parseJSON(t) { try { return JSON.parse(t) } catch (e) { const m = String(t).match(/\{[\s\S]*\}/); if (m) try { return JSON.parse(m[0]) } catch (x) { } } return null }
 async function unitParas(bk, e) { const arr = await chunk(bk, e.c); const out = []; for (let o = e.f; o < e.l; o++) if (arr[o]) out.push([o, arr[o][0]]); return out }
 const AQ = []; let aiBusy = false;
 function aiQueue(job) { AQ.push(job); if (!aiBusy) aiNext() }
 async function aiNext() { const j = AQ.shift(); if (!j) { aiBusy = false; return } aiBusy = true; try { await j() } catch (e) { } aiNext() }
-function needKeyMsg() { toast('ضع مفتاح Gemini في الإعدادات أولًا'); setTimeout(() => go('settings'), 900) }
+function needKeyMsg() { toast('ضع مفتاح Claude أو Gemini في الإعدادات أولًا'); setTimeout(() => go('settings'), 900) }
 async function aiRun(bk, u, kind, btn, quiet) {
-  if (!AI.key) { if (!quiet) needKeyMsg(); return }
+  if (!hasKey()) { if (!quiet) needKeyMsg(); return }
   const e = bk.BYU.get(u); if (!e) return; const box = document.getElementById('ai-' + u);
   if (kind === 'tk') return aiQueue(() => doTashkeel(bk, e, btn, quiet));
   if (kind === 'sum') { const s = await aiGet(`ai/${bk.id}/${u}/sum`); if (s && !quiet) { showSum(box, s, bk, u, true); return } if (s) return; return aiQueue(() => doSummary(bk, e, box, quiet)) }
@@ -794,7 +843,7 @@ async function doTashkeel(bk, e, btn, quiet) {
   for (const gr of groups) {
     k++; if (btn) btn.textContent = `يشكّل… ${AN(k)}/${AN(groups.length)}`;
     try {
-      const r = await gemini('شكّل النصوص العربية الآتية تشكيلًا تامًّا صحيحًا على قواعد العربية وضبط الأعلام المعروف، كما تُضبط كتب التراث المحققة.\nالشرط: لا تغيّر أي حرف، ولا تحذف شيئًا ولا تضف شيئًا، ولا تغيّر الترقيم ولا الأقواس ولا الرموز؛ أضف الحركات فقط.\nأعد JSON بالصورة {"p":[...]} فيه النصوص بالعدد نفسه والترتيب نفسه.\n\n' + JSON.stringify(gr.map(x => x[1])), { json: true });
+      const r = await ai('شكّل النصوص العربية الآتية تشكيلًا تامًّا صحيحًا على قواعد العربية وضبط الأعلام المعروف، كما تُضبط كتب التراث المحققة.\nالشرط: لا تغيّر أي حرف، ولا تحذف شيئًا ولا تضف شيئًا، ولا تغيّر الترقيم ولا الأقواس ولا الرموز؛ أضف الحركات فقط.\nأعد JSON بالصورة {"p":[...]} فيه النصوص بالعدد نفسه والترتيب نفسه.\n\n' + JSON.stringify(gr.map(x => x[1])), { json: true });
       const j = parseJSON(r.text); const arr = j && Array.isArray(j.p) ? j.p : [];
       gr.forEach(([o, t], i) => { const v = arr[i]; if (typeof v === 'string' && bare(v) === bare(t)) { done[o] = v; ok++ } else bad++ });
       await aiPut(key, done);
@@ -808,7 +857,7 @@ async function doSummary(bk, e, box, quiet) {
   if (box) box.innerHTML = '<p class="note">يلخّص…</p>';
   let text = (await unitParas(bk, e)).map(x => x[1]).join('\n'); if (text.length > 120000) text = text.slice(0, 120000);
   try {
-    const r = await gemini(`لخّص هذا ${e.k === 'b' ? 'الترجمة' : 'الفصل'} بعنوان «${e.t}» من كتاب «${bk.m.t}» لـ${bk.m.a}.\nاكتب نقاطًا موجزة (من ٣ إلى ١٠ بحسب طول النص) بعربية فصيحة، ملتزمًا بما في النص وحده، بلا زيادة ولا حكم من عندك، وانسب كل قول إلى قائله كما في النص.\nثم اذكر أبرز الأعلام والأماكن والسنين المذكورة.\nأعد JSON: {"points":["..."],"names":"..."}\n\nالنص:\n${text}`, { json: true });
+    const r = await ai(`لخّص هذا ${e.k === 'b' ? 'الترجمة' : 'الفصل'} بعنوان «${e.t}» من كتاب «${bk.m.t}» لـ${bk.m.a}.\nاكتب نقاطًا موجزة (من ٣ إلى ١٠ بحسب طول النص) بعربية فصيحة، ملتزمًا بما في النص وحده، بلا زيادة ولا حكم من عندك، وانسب كل قول إلى قائله كما في النص.\nثم اذكر أبرز الأعلام والأماكن والسنين المذكورة.\nأعد JSON: {"points":["..."],"names":"..."}\n\nالنص:\n${text}`, { json: true });
     const j = parseJSON(r.text); if (!j || !j.points) throw new Error('رد غير مفهوم');
     const s = { points: j.points, names: j.names || '', at: Date.now() }; await aiPut(`ai/${bk.id}/${e.i}/sum`, s);
     const b2 = document.getElementById('ai-' + e.i); if (b2) showSum(b2, s, bk, e.i, true);
@@ -825,12 +874,12 @@ async function doExternal(bk, e, box) {
   const sum = await aiGet(`ai/${bk.id}/${e.i}/sum`);
   const q = e.k === 'b' ? shortName(e.t) : e.t;
   try {
-    const r = await gemini(`هذا ${e.k === 'b' ? 'ترجمة' : 'فصل'} بعنوان «${e.t}» من كتاب «${bk.m.t}» لـ${bk.m.a}.\nأوله:\n«${head}»\n${sum ? 'وخلاصته: ' + sum.points.join('؛ ') + '\n' : ''}
+    const r = await ai(`هذا ${e.k === 'b' ? 'ترجمة' : 'فصل'} بعنوان «${e.t}» من كتاب «${bk.m.t}» لـ${bk.m.a}.\nأوله:\n«${head}»\n${sum ? 'وخلاصته: ' + sum.points.join('؛ ') + '\n' : ''}
 المطلوب: قارن ما فيه بما في كتب التراث الأخرى (غير هذا الكتاب) التي تتناول ${e.k === 'b' ? 'صاحب الترجمة' : 'الموضوع نفسه'}، مستعينًا بالبحث في المكتبة الشاملة (shamela.ws) وتطبيق تراث (turath.io). ويمكنك قراءة نتائج البحث في تراث من هذا الرابط: https://api.turath.io/search?q=${encodeURIComponent(q)}&ver=3
 اكتب نقاطًا، كل نقطة تبدأ باسم الكتاب ومؤلفه، ثم ما يتفق فيه مع هذا النص، وما يزيده عليه أو يخالفه فيه، باختصار، مع رابط الموضع إن وجدته.
 ثم سطرًا أخيرًا بعنوان «الخلاصة» يبين أهم الفروق.
-لا تذكر كتابًا ولا نقلًا لم تجده فعلًا في البحث، ولا تنسب إلى أحد قولًا لم تره. واكتب بالعربية.`, { tools: [{ google_search: {} }, { url_context: {} }] });
-    const src = ((r.grounding || {}).groundingChunks || []).map(c => c.web).filter(Boolean).map(w => ({ t: w.title || w.uri, u: w.uri }));
+لا تذكر كتابًا ولا نقلًا لم تجده فعلًا في البحث، ولا تنسب إلى أحد قولًا لم تره. واكتب بالعربية.`, { search: true });
+    const src = r.src || [];
     const s = { text: r.text, src, at: Date.now() }; await aiPut(`ai/${bk.id}/${e.i}/ext`, s);
     const b2 = document.getElementById('ai-' + e.i); if (b2) { const w = b2.querySelector('#extw'); if (w) w.remove(); showExt(b2, s, bk, e.i) }
   } catch (x) { if (x.message === 'nokey') return needKeyMsg(); const b2 = document.getElementById('ai-' + e.i); if (b2) { const w = b2.querySelector('#extw'); if (w) w.textContent = 'تعذّرت المقارنة: ' + x.message } }
@@ -852,7 +901,7 @@ async function aiFill(bk) {
 }
 function aiWatch() {
   const bk = rd.bk; if (!bk || !$('#rd')) return; aiFill(bk);
-  if (!AI.key || !(AI.autoTk || AI.autoSum) || !('IntersectionObserver' in window)) return;
+  if (!hasKey() || !(AI.autoTk || AI.autoSum) || !('IntersectionObserver' in window)) return;
   if (!aiObs) aiObs = new IntersectionObserver(ents => { for (const en of ents) { if (!en.isIntersecting) continue; const s = en.target; aiObs.unobserve(s); const u = +s.dataset.u, b = rd.bk; if (!b) continue; const e = b.BYU.get(u); if (!e || e.l <= e.f) continue;
     if (AI.autoSum) aiRun(b, u, 'sum', null, true);
     if (AI.autoTk) { const btn = s.querySelector('[data-ai="tk"]'); if (btn && btn.textContent === 'شكّل') aiRun(b, u, 'tk', btn, true) } } }, { rootMargin: '200px' });
@@ -861,20 +910,30 @@ function aiWatch() {
 V.settings = () => {
   setTitle('الإعدادات');
   M.innerHTML = `<h2 class="sec">الإعدادات</h2>
-  <p class="lead">التشكيل والتلخيص والمقارنة بكتب خارج التطبيق تعمل بخدمة Gemini من Google بمفتاحك أنت، ويُحفظ المفتاح في هذا الجهاز وحده.</p>
+  <p class="lead">التشكيل والتلخيص والمقارنة بكتب خارج التطبيق تعمل بمفتاحك أنت في Claude أو Gemini، ويُحفظ المفتاح في هذا الجهاز وحده.</p>
+  <label class="fld">المزوّد الأول<select id="gp" style="width:100%"><option value="claude">Claude (من Anthropic)</option><option value="gemini">Gemini (من Google)</option></select></label>
+  <div class="grp">Claude</div>
+  <label class="fld">مفتاح Claude API<input id="ck" type="password" autocomplete="off" value="${esc(AI.ckey)}" placeholder="يبدأ بـ sk-ant-"></label>
+  <p class="note">المفتاح من: <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">https://console.anthropic.com/settings/keys</a><br>والرصيد يُشحن من: <a href="https://console.anthropic.com/settings/billing" target="_blank" rel="noopener">https://console.anthropic.com/settings/billing</a><br>اشتراك Claude في التطبيق (Pro أو Max) لا يشمل الواجهة البرمجية؛ لها رصيد مستقل مدفوع مسبقًا.</p>
+  <label class="fld">نموذج Claude<input id="cm" value="${esc(AI.cmodel)}"></label>
+  <div class="grp">Gemini</div>
   <label class="fld">مفتاح Gemini API<input id="gk" type="password" autocomplete="off" value="${esc(AI.key)}" placeholder="الصق المفتاح هنا"></label>
-  <p class="note">تحصل على المفتاح من هذه الصفحة: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">https://aistudio.google.com/apikey</a> (https://aistudio.google.com/apikey)</p>
-  <label class="fld">النموذج<input id="gm" value="${esc(AI.model)}"></label>
+  <p class="note">المفتاح من: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">https://aistudio.google.com/apikey</a><br>والاشتراك في تطبيق Gemini لا يشمل الواجهة البرمجية؛ فعّل الدفع للمشروع من: <a href="https://aistudio.google.com/usage" target="_blank" rel="noopener">https://aistudio.google.com/usage</a></p>
+  <label class="fld">نموذج Gemini<input id="gm" value="${esc(AI.model)}"></label>
   <div class="chips" style="flex-direction:column;align-items:flex-start">
+   <label class="ck"><input type="checkbox" id="gf" ${AI.fallback ? 'checked' : ''}>إن تعذّر المزوّد الأول فاستعمل الآخر (إن وُضع مفتاحه)</label>
    <label class="ck"><input type="checkbox" id="gs" ${AI.show ? 'checked' : ''}>أظهر النص مشكولًا حيث شُكّل</label>
    <label class="ck"><input type="checkbox" id="gt" ${AI.autoTk ? 'checked' : ''}>شكّل تلقائيًّا كل فصل يظهر لي في القراءة</label>
    <label class="ck"><input type="checkbox" id="gsum" ${AI.autoSum ? 'checked' : ''}>لخّص تلقائيًّا كل فصل يظهر لي في القراءة</label>
   </div>
-  <div class="row"><button class="more" style="margin:0" id="gsave">حفظ</button><button class="chip" id="gtest">جرّب المفتاح</button></div><p class="lead" id="gst"></p>
-  <p class="note">المقارنة بكتب خارج التطبيق تكون بطلب منك فقط، لأنها تبحث في الإنترنت وتستغرق وقتًا. والتشكيل يُقبل فقط إذا طابقت حروفه النص الأصلي حرفًا بحرف، وإلا بقيت الفقرة على أصلها.</p>`;
-  const save = () => { AI.key = $('#gk').value.trim(); AI.model = $('#gm').value.trim() || 'gemini-3.8-flash'; AI.show = $('#gs').checked; AI.autoTk = $('#gt').checked; AI.autoSum = $('#gsum').checked; store.set('ai', AI) };
+  <div class="row"><button class="more" style="margin:0" id="gsave">حفظ</button><button class="chip" id="gtest">جرّب</button></div><p class="lead" id="gst"></p>
+  <p class="note">المقارنة بكتب خارج التطبيق تكون بطلب منك فقط، لأنها تبحث في الإنترنت. والتشكيل يُقبل فقط إذا طابقت حروفه النص الأصلي حرفًا بحرف، وإلا بقيت الفقرة على أصلها.</p>`;
+  $('#gp').value = AI.prov;
+  const save = () => { AI.prov = $('#gp').value; AI.ckey = $('#ck').value.trim(); AI.cmodel = $('#cm').value.trim() || 'claude-sonnet-5-5'; AI.key = $('#gk').value.trim(); AI.model = $('#gm').value.trim() || 'gemini-3.8-flash'; AI.fallback = $('#gf').checked; AI.show = $('#gs').checked; AI.autoTk = $('#gt').checked; AI.autoSum = $('#gsum').checked; store.set('ai', AI) };
   $('#gsave').onclick = () => { save(); toast('حُفظت الإعدادات') };
-  $('#gtest').onclick = async () => { save(); $('#gst').textContent = 'يجرّب…'; try { const r = await gemini('شكّل: قال الذهبي رحمه الله'); $('#gst').textContent = 'يعمل: ' + r.text.slice(0, 80) } catch (e) { $('#gst').textContent = e.message === 'nokey' ? 'لم تضع المفتاح.' : 'لم ينجح: ' + e.message } };
+  $('#gtest').onclick = async () => { save(); const out = []; $('#gst').textContent = 'يجرّب…';
+    for (const p of ['claude', 'gemini']) { if (!(p === 'claude' ? AI.ckey : AI.key)) continue; try { const r = p === 'claude' ? await claude('شكّل هذه الجملة فقط: قال الذهبي رحمه الله') : await gemini('شكّل هذه الجملة فقط: قال الذهبي رحمه الله'); out.push((p === 'claude' ? 'Claude' : 'Gemini') + ' يعمل: ' + r.text.slice(0, 60)) } catch (e) { out.push((p === 'claude' ? 'Claude' : 'Gemini') + ' لم ينجح: ' + arErr(e)) } }
+    $('#gst').textContent = out.length ? out.join(' — ') : 'لم تضع مفتاحًا.' };
 };
 
 /* ===== المفضلة وعن التطبيق ===== */
