@@ -1,7 +1,7 @@
 /* مقروءات — جرد وتكنيش
    مكتبة لقراءة كتب التراث: قراءة متواصلة، وموضوعات، ومقارنات، وإضافة مقروء جديد */
 {
-const APPV = '٢.٦';
+const APPV = '٢.٧';
 const $ = s => document.querySelector(s), M = $('#main');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const AN = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
@@ -392,7 +392,7 @@ async function renderUnit(bk, e, net = true) {
   } else {
     h += `<h3 class="h${Math.min(e.lv || 2, 4)}" id="h${e.i}">${esc(e.t)}</h3>`;
   }
-  if (e.l > e.f) h += `<div class="aibar" data-u="${e.i}"><button data-ai="tk">${Object.keys(tk).length ? '✓ مشكول' : 'شكّل'}</button><button data-ai="sum">لخّص</button><button data-ai="ext">قارن بكتب خارج التطبيق</button></div><div class="aibox" id="ai-${e.i}"></div>`;
+  if (e.l > e.f) h += `<div class="aibar" data-u="${e.i}"><button data-ai="tk">${Object.keys(tk).length ? '✓ مشكول' : 'شكّل'}</button><button data-ai="sum">لخّص</button><button data-ai="ext">قارن بكتب خارج التطبيق</button><button data-ai="claude">في Claude ↗</button></div><div class="aibox" id="ai-${e.i}"></div>`;
   let lastPg = -1;
   for (let o = e.f; o < e.l; o++) {
     const row = arr[o]; if (!row) break;
@@ -458,7 +458,7 @@ function savePos() {
 addEventListener('scroll', () => { if ($('#rd')) { if (innerHeight + scrollY > document.body.scrollHeight - 900) appendNext(); clearTimeout(posT); posT = setTimeout(savePos, 600) } }, { passive: true });
 function paraTap(ev) {
   if (auto.on) { auto.toggle(); return }
-  const ab = ev.target.closest('[data-ai]'); if (ab) { const u = +ab.closest('.aibar').dataset.u; aiRun(rd.bk, u, ab.dataset.ai, ab); return }
+  const ab = ev.target.closest('[data-ai]'); if (ab) { const u = +ab.closest('.aibar').dataset.u; if (ab.dataset.ai === 'claude') { claudeMenu(rd.bk, u); return } if (!hasKey()) { claudeMenu(rd.bk, u, ab.dataset.ai); return } aiRun(rd.bk, u, ab.dataset.ai, ab); return }
   const cb = ev.target.closest('[data-cmp]'); if (cb) { const e = rd.bk.BYU.get(+cb.dataset.cmp); CMP.name = shortName(e.t); CMP.from = rd.bk.id; CMP.mode = 'person'; CMP.res = null; go('compare'); return }
   const p = ev.target.closest('[data-o]'); if (!p || ev.target.closest('.acts')) return;
   const nx = p.nextElementSibling; if (nx && nx.classList.contains('acts')) { nx.remove(); return }
@@ -1048,6 +1048,26 @@ async function startImport(info) {
     toast('أُضيف الكتاب إلى مقروءاتك'); go('b-' + id);
   } catch (e) { st('تعذّرت الإضافة: ' + e.message) }
   finally { IMP.busy = false }
+}
+
+/* ===== «في Claude»: يفتح محادثة في Claude باشتراكك وموصّلاتك (دلائل، تراث، الشاملة) دون مفتاح API ===== */
+const CTASKS = [
+ ['ext', 'قارن بكتب أخرى', 'قارن ما في هذا النص بما في كتب التراث الأخرى التي تتناول الموضوع نفسه أو صاحب الترجمة، مستعملًا أدوات البحث في دلائل وتراث والمكتبة الشاملة. اذكر لكل كتاب: ما يتفق فيه، وما يزيده أو يخالفه، مع الجزء والصفحة والرابط، ثم خلاصة الفروق. لا تذكر إلا ما وجدته فعلًا في المصادر.'],
+ ['ana', 'حلّل وخرّج', 'حلّل هذا النص: خرّج ما فيه من أحاديث وآثار مع الحكم عليها كما نصّ عليه أهل العلم في المصادر، وعرّف بالأعلام والرواة المذكورين، ووثّق الأقوال المنسوبة من مصادرها، مستعملًا أدوات دلائل وتراث والمكتبة الشاملة، مع العزو والروابط.'],
+ ['sum', 'لخّص', 'لخّص هذا النص في نقاط موجزة ملتزمًا بما فيه وحده، ثم اذكر أبرز الأعلام والأماكن والسنين.'],
+ ['tk', 'شكّل', 'شكّل هذا النص تشكيلًا تامًّا دون تغيير أي حرف، وأعده كما هو بالحركات.'],
+];
+async function claudeMenu(bk, u, pre) {
+  const e = bk.BYU.get(u); const box = document.getElementById('ai-' + u); if (!e || !box) return;
+  const old = box.querySelector('.cmenu'); if (old) { old.remove(); return }
+  const text = (await unitParas(bk, e)).map(x => x[1]).join('\n');
+  box.insertAdjacentHTML('afterbegin', `<div class="cmenu inst"><b>افتح في Claude</b><p>يفتح محادثة جديدة في Claude باشتراكك، فيستعمل موصّلاتك (دلائل وتراث والشاملة) بلا مفتاح ولا رصيد.${text.length > 1200 ? ' يُرسل مع الرابط أول النص وموضعه في الكتاب، فإن أردت النص كله فاضغط «انسخ الطلب» والصقه في Claude.' : ''}</p><div class="chips">${CTASKS.map(([k, t]) => `<a class="chip" target="_blank" rel="noopener" data-ct="${k}" ${pre === k ? 'aria-pressed="true"' : ''}>${t}</a>`).join('')}<button class="chip" data-cc>انسخ الطلب</button></div></div>`);
+  const m = box.querySelector('.cmenu');
+  const build = (k, full) => { const t = CTASKS.find(x => x[0] === k) || CTASKS[0]; const ref = refTxt(bk, u); const cap = full ? 30000 : 1200;
+    const body = text.length > cap ? text.slice(0, cap) + ' …' : text;
+    return `${t[2]}\n\nالمصدر: «${bk.m.t}» لـ${bk.m.a}${bk.m.ed ? '، ' + bk.m.ed : ''}${ref ? '، ' + ref : ''}. ${e.k === 'b' ? 'الترجمة' : 'الفصل'}: «${e.t}».\n\nالنص:\n${body}` };
+  m.querySelectorAll('[data-ct]').forEach(x => x.href = 'https://claude.ai/new?q=' + encodeURIComponent(build(x.dataset.ct)));
+  m.querySelector('[data-cc]').onclick = () => copyT(build(pre || 'ext', true));
 }
 
 /* ===== الذكاء الاصطناعي: التشكيل والتلخيص والمقارنة بكتب خارج التطبيق ===== */
