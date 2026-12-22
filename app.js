@@ -1,7 +1,7 @@
 /* مقروءات — جرد وتكنيش
    مكتبة لقراءة كتب التراث: قراءة متواصلة، وموضوعات، ومقارنات، وإضافة مقروء جديد */
 {
-const APPV = '٢.٩';
+const APPV = '٢.١٠';
 const $ = s => document.querySelector(s), M = $('#main');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const AN = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
@@ -1061,13 +1061,17 @@ async function claudeMenu(bk, u, pre) {
   const e = bk.BYU.get(u); const box = document.getElementById('ai-' + u); if (!e || !box) return;
   const old = box.querySelector('.cmenu'); if (old) { old.remove(); return }
   const text = (await unitParas(bk, e)).map(x => x[1]).join('\n');
-  box.insertAdjacentHTML('afterbegin', `<div class="cmenu inst">${hasKey() ? `<b>في التطبيق</b><p>تُحفظ النتيجة هنا مع الفصل.</p><div class="chips aibar" data-u="${u}"><button class="chip" data-ai="tk">شكّل</button><button class="chip" data-ai="sum">لخّص</button><button class="chip" data-ai="ext">قارن بكتب خارج التطبيق</button></div>` : ''}<b>في Claude ↗</b><p>يفتح محادثة جديدة في Claude باشتراكك، فيستعمل موصّلاتك (دلائل وتراث والشاملة) بلا مفتاح ولا رصيد.${text.length > 1200 ? ' يُرسل مع الرابط أول النص وموضعه في الكتاب، فإن أردت النص كله فاضغط «انسخ الطلب» والصقه في Claude.' : ''}</p><div class="chips">${CTASKS.map(([k, t]) => `<a class="chip" target="_blank" rel="noopener" data-ct="${k}" ${pre === k ? 'aria-pressed="true"' : ''}>${t}</a>`).join('')}<button class="chip" data-cc>انسخ الطلب</button></div><details class="cproj"><summary>${store.get('cproj', '') ? '✓ تُجمع في مشروعك في Claude' : 'اجمع هذه المحادثات في مشروع واحد'}</summary><p>أنشئ في Claude مشروعًا باسم «مقروءات»، وافتحه وانسخ رابطه من المتصفح، ثم الصقه هنا. فتفتح المحادثات داخله بدل أن تتكدس في قائمة المحادثات.</p><label class="fld"><input id="cprojIn" dir="ltr" placeholder="https://claude.ai/project/…" value="${esc(store.get('cproj', '') ? 'https://claude.ai/project/' + store.get('cproj', '') : '')}"></label><div class="chips"><button class="chip" data-cps>احفظ</button>${store.get('cproj', '') ? '<button class="chip" data-cpx>ألغِ الربط</button>' : ''}</div></details></div>`);
+  box.insertAdjacentHTML('afterbegin', `<div class="cmenu inst">${hasKey() ? `<b>في التطبيق</b><p>تُحفظ النتيجة هنا مع الفصل.</p><div class="chips aibar" data-u="${u}"><button class="chip" data-ai="tk">شكّل</button><button class="chip" data-ai="sum">لخّص</button><button class="chip" data-ai="ext">قارن بكتب خارج التطبيق</button></div>` : ''}<b>في Claude ↗</b><p>يفتح محادثة جديدة في Claude باشتراكك، فيستعمل موصّلاتك (دلائل وتراث والشاملة) بلا مفتاح ولا رصيد.${text.length > 1200 ? ' يُرسل مع الرابط أول النص وموضعه في الكتاب، فإن أردت النص كله فاضغط «انسخ الطلب» والصقه في Claude.' : ''}</p><div class="chips">${CTASKS.map(([k, t]) => `<a class="chip" target="_blank" rel="noopener" data-ct="${k}" ${pre === k ? 'aria-pressed="true"' : ''}>${t}</a>`).join('')}<button class="chip" data-cc>انسخ الطلب</button></div><details class="cproj"><summary>${store.get('cproj', '') ? '✓ تُجمع في مشروعك في Claude' : 'اجمع هذه المحادثات في مشروع واحد'}</summary><p>بعد الربط: تضغط المهمة فيُنسخ الطلب ويُفتح مشروعك، فتلصقه في خانة الكتابة وترسله. فيبقى كل شيء داخل المشروع، ولا تُنشأ محادثات جديدة في قائمتك.</p><p>للحصول على الرابط: افتح claude.ai في متصفح الجوال (لا في تطبيق Claude)، ثم Projects، ثم مشروع «مقروءات»، وانسخ الرابط من أعلى المتصفح.</p><label class="fld"><input id="cprojIn" dir="ltr" placeholder="https://claude.ai/project/…" value="${esc(store.get('cproj', '') ? 'https://claude.ai/project/' + store.get('cproj', '') : '')}"></label><div class="chips"><button class="chip" data-cps>احفظ</button>${store.get('cproj', '') ? '<button class="chip" data-cpx>ألغِ الربط</button>' : ''}</div></details></div>`);
   const m = box.querySelector('.cmenu');
   const build = (k, full) => { const t = CTASKS.find(x => x[0] === k) || CTASKS[0]; const ref = refTxt(bk, u); const cap = full ? 30000 : 1200;
     const body = text.length > cap ? text.slice(0, cap) + ' …' : text;
     return `${t[2]}\n\nالمصدر: «${bk.m.t}» لـ${bk.m.a}${bk.m.ed ? '، ' + bk.m.ed : ''}${ref ? '، ' + ref : ''}. ${e.k === 'b' ? 'الترجمة' : 'الفصل'}: «${e.t}».\n\nالنص:\n${body}` };
   const pj = store.get('cproj', '');
-  m.querySelectorAll('[data-ct]').forEach(x => x.href = 'https://claude.ai/new?q=' + encodeURIComponent(build(x.dataset.ct)) + (pj ? '&project=' + pj : ''));
+  m.querySelectorAll('[data-ct]').forEach(x => {
+    if (!pj) { x.href = 'https://claude.ai/new?q=' + encodeURIComponent(build(x.dataset.ct)); return }
+    x.href = 'https://claude.ai/project/' + pj;
+    x.addEventListener('click', () => { copyT(build(x.dataset.ct, true)); toast('نُسخ الطلب — الصقه في مشروع «مقروءات» وأرسله') });
+  });
   m.querySelector('[data-cps]').onclick = () => { const v = (m.querySelector('#cprojIn').value.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i) || [])[0]; if (!v) { toast('الصق رابط المشروع كما يظهر في المتصفح'); return } store.set('cproj', v.toLowerCase()); toast('حُفظ المشروع'); m.remove(); claudeMenu(bk, u, pre) };
   const cx = m.querySelector('[data-cpx]'); if (cx) cx.onclick = () => { store.set('cproj', ''); toast('أُلغي الربط'); m.remove(); claudeMenu(bk, u, pre) };
   m.querySelector('[data-cc]').onclick = () => copyT(build(pre || 'ext', true));
