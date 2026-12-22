@@ -1,7 +1,7 @@
 /* مقروءات — جرد وتكنيش
    مكتبة لقراءة كتب التراث: قراءة متواصلة، وموضوعات، ومقارنات، وإضافة مقروء جديد */
 {
-const APPV = '٢.٧';
+const APPV = '٢.٨';
 const $ = s => document.querySelector(s), M = $('#main');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const AN = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
@@ -116,7 +116,7 @@ function hlRegex(hl) {
   try { return new RegExp('(' + ws.map(pat).join('|') + ')', 'g') } catch (e) { return null }
 }
 function inline(t, re) {
-  let s = esc(t).replace(/\{([^{}]+)\}/g, '<span class="ay">﴿$1﴾</span>');
+  let s = esc(t).replace(/\{([^{}]+)\}/g, '<span class="ay">﴿$1﴾</span>').replace(/«([^«»<>]{8,400})»/g, '<span class="qc">«$1»</span>');
   if (re) s = s.replace(re, '<mark>$1</mark>');
   return s;
 }
@@ -392,7 +392,7 @@ async function renderUnit(bk, e, net = true) {
   } else {
     h += `<h3 class="h${Math.min(e.lv || 2, 4)}" id="h${e.i}">${esc(e.t)}</h3>`;
   }
-  if (e.l > e.f) h += `<div class="aibar" data-u="${e.i}"><button data-ai="tk">${Object.keys(tk).length ? '✓ مشكول' : 'شكّل'}</button><button data-ai="sum">لخّص</button><button data-ai="ext">قارن بكتب خارج التطبيق</button><button data-ai="claude">في Claude ↗</button></div><div class="aibox" id="ai-${e.i}"></div>`;
+  if (e.l > e.f) h += `<div class="aibar" data-u="${e.i}"><button data-ai="claude">أدوات الفصل ▾${Object.keys(tk).length ? ' · ✓ مشكول' : ''}</button></div><div class="aibox" id="ai-${e.i}"></div>`;
   let lastPg = -1;
   for (let o = e.f; o < e.l; o++) {
     const row = arr[o]; if (!row) break;
@@ -458,7 +458,7 @@ function savePos() {
 addEventListener('scroll', () => { if ($('#rd')) { if (innerHeight + scrollY > document.body.scrollHeight - 900) appendNext(); clearTimeout(posT); posT = setTimeout(savePos, 600) } }, { passive: true });
 function paraTap(ev) {
   if (auto.on) { auto.toggle(); return }
-  const ab = ev.target.closest('[data-ai]'); if (ab) { const u = +ab.closest('.aibar').dataset.u; if (ab.dataset.ai === 'claude') { claudeMenu(rd.bk, u); return } if (!hasKey()) { claudeMenu(rd.bk, u, ab.dataset.ai); return } aiRun(rd.bk, u, ab.dataset.ai, ab); return }
+  const ab = ev.target.closest('[data-ai]'); if (ab) { const u = +ab.closest('.aibar').dataset.u; if (ab.dataset.ai === 'claude') { claudeMenu(rd.bk, u); return } const cm0 = ab.closest('.cmenu'); if (cm0) cm0.remove(); if (!hasKey()) { claudeMenu(rd.bk, u, ab.dataset.ai); return } aiRun(rd.bk, u, ab.dataset.ai, ab); return }
   const cb = ev.target.closest('[data-cmp]'); if (cb) { const e = rd.bk.BYU.get(+cb.dataset.cmp); CMP.name = shortName(e.t); CMP.from = rd.bk.id; CMP.mode = 'person'; CMP.res = null; go('compare'); return }
   const p = ev.target.closest('[data-o]'); if (!p || ev.target.closest('.acts')) return;
   const nx = p.nextElementSibling; if (nx && nx.classList.contains('acts')) { nx.remove(); return }
@@ -1061,7 +1061,7 @@ async function claudeMenu(bk, u, pre) {
   const e = bk.BYU.get(u); const box = document.getElementById('ai-' + u); if (!e || !box) return;
   const old = box.querySelector('.cmenu'); if (old) { old.remove(); return }
   const text = (await unitParas(bk, e)).map(x => x[1]).join('\n');
-  box.insertAdjacentHTML('afterbegin', `<div class="cmenu inst"><b>افتح في Claude</b><p>يفتح محادثة جديدة في Claude باشتراكك، فيستعمل موصّلاتك (دلائل وتراث والشاملة) بلا مفتاح ولا رصيد.${text.length > 1200 ? ' يُرسل مع الرابط أول النص وموضعه في الكتاب، فإن أردت النص كله فاضغط «انسخ الطلب» والصقه في Claude.' : ''}</p><div class="chips">${CTASKS.map(([k, t]) => `<a class="chip" target="_blank" rel="noopener" data-ct="${k}" ${pre === k ? 'aria-pressed="true"' : ''}>${t}</a>`).join('')}<button class="chip" data-cc>انسخ الطلب</button></div></div>`);
+  box.insertAdjacentHTML('afterbegin', `<div class="cmenu inst">${hasKey() ? `<b>في التطبيق</b><p>تُحفظ النتيجة هنا مع الفصل.</p><div class="chips aibar" data-u="${u}"><button class="chip" data-ai="tk">شكّل</button><button class="chip" data-ai="sum">لخّص</button><button class="chip" data-ai="ext">قارن بكتب خارج التطبيق</button></div>` : ''}<b>في Claude ↗</b><p>يفتح محادثة جديدة في Claude باشتراكك، فيستعمل موصّلاتك (دلائل وتراث والشاملة) بلا مفتاح ولا رصيد.${text.length > 1200 ? ' يُرسل مع الرابط أول النص وموضعه في الكتاب، فإن أردت النص كله فاضغط «انسخ الطلب» والصقه في Claude.' : ''}</p><div class="chips">${CTASKS.map(([k, t]) => `<a class="chip" target="_blank" rel="noopener" data-ct="${k}" ${pre === k ? 'aria-pressed="true"' : ''}>${t}</a>`).join('')}<button class="chip" data-cc>انسخ الطلب</button></div></div>`);
   const m = box.querySelector('.cmenu');
   const build = (k, full) => { const t = CTASKS.find(x => x[0] === k) || CTASKS[0]; const ref = refTxt(bk, u); const cap = full ? 30000 : 1200;
     const body = text.length > cap ? text.slice(0, cap) + ' …' : text;
@@ -1508,4 +1508,51 @@ async function loadMeta() { const base = await fetchJSON('books.json'); META = b
   try { await loadMeta(); if (await dbxReturn()) { location.hash = '#add' } route() }
   catch (err) { M.innerHTML = '<p class="lead">تعذّر فتح المكتبة. تحقق من الاتصال ثم أعد تحميل الصفحة.</p>' }
 })();
+
+
+/* ===== الآيات بالرسم العثماني بين قوسين زخرفيين ===== */
+const QN = w => w.replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, '').replace(/[أإآٱا]/g, '').replace(/[ىئ]/g, 'ي').replace(/ؤ/g, 'و').replace(/ة/g, 'ه').replace(/ء/g, '');
+let QP = null;
+function qLoad() {
+  if (!QP) QP = fetch('quran.json').then(r => { if (!r.ok) throw 0; return r.json() }).then(d => {
+    const UW = [], UV = [], SW = [], SU = [], VR = [], IX = new Map();
+    d.s.forEach(([n, c], si) => { for (let a = 1; a <= c; a++) VR.push([si, a]) });
+    d.v.forEach(([u, sp], vi) => {
+      const us = u.split(' '), ss = sp.split(' ');
+      us.forEach((w, k) => { const ui = UW.length; UW.push(w); UV.push(vi);
+        for (const x of (ss[k] || '').split('_')) { const n = QN(x); if (!n) continue; let l = IX.get(n); if (!l) IX.set(n, l = []); l.push(SW.length); SW.push(n); SU.push(ui) } });
+    });
+    return { UW, UV, SW, SU, VR, IX, S: d.s };
+  }).catch(e => { QP = null; throw e });
+  return QP;
+}
+function qMatch(Q, text, strict) {
+  const t = text.replace(/(^|\s)(و?يا)(?=[أإآا])/g, '$1$2 ').replace(/[^\u0621-\u064A\u064B-\u065F\u0670\u0671\u06D6-\u06ED\s]/g, ' ').split(/\s+/).map(QN).filter(Boolean);
+  if (t.length < (strict ? 4 : 1) || (t.length === 1 && t[0].length < 3)) return null;
+  const tol = strict ? 0 : Math.floor(t.length / 6); let best = null;
+  const tryAt = p => { if (p < 0 || p + t.length > Q.SW.length) return; let m = 0; for (let k = 0; k < t.length; k++) if (Q.SW[p + k] !== t[k] && ++m > tol) return; if (!best || m < best.m) best = { p, m } };
+  for (const p of (Q.IX.get(t[0]) || [])) tryAt(p);
+  if (!best || best.m) for (const p of (Q.IX.get(t[1]) || [])) tryAt(p - 1);
+  if (!best && !strict) { const t0 = t[0]; for (const pre of ['ف', 'و']) { t[0] = pre + t0; for (const p of (Q.IX.get(t[0]) || [])) tryAt(p) } t[0] = t0 }
+  if (!best) return null;
+  const a = Q.SU[best.p], b = Q.SU[best.p + t.length - 1]; let out = '';
+  for (let i = a; i <= b; i++) { if (i > a && Q.UV[i] !== Q.UV[i - 1]) out += ' \u06DD' + AN(Q.VR[Q.UV[i - 1]][1]); out += (i > a ? ' ' : '') + Q.UW[i] }
+  const v1 = Q.VR[Q.UV[a]], v2 = Q.VR[Q.UV[b]];
+  const ref = Q.S[v1[0]][0] + ': ' + AN(v1[1]) + (v2[0] === v1[0] ? (v2[1] !== v1[1] ? '–' + AN(v2[1]) : '') : ' – ' + Q.S[v2[0]][0] + ': ' + AN(v2[1]));
+  return { out, ref };
+}
+function qFix(Q, el) {
+  el.dataset.q = '0';
+  const strict = el.classList.contains('qc'); const raw = el.textContent.replace(/^[﴿«]|[﴾»]$/g, '');
+  const r = qMatch(Q, raw, strict); if (!r) return;
+  el.dataset.q = '1'; el.className = 'ay qu'; el.textContent = '﴿' + r.out + '﴾';
+  el.insertAdjacentHTML('afterend', `<span class="qref">[${esc(r.ref)}]</span>`);
+}
+let qTimer = 0;
+function qScan() {
+  if (!document.querySelector('.ay:not([data-q]),.qc:not([data-q])')) return;
+  qLoad().then(Q => document.querySelectorAll('.ay:not([data-q]),.qc:not([data-q])').forEach(el => { try { qFix(Q, el) } catch (e) { el.dataset.q = '0' } })).catch(() => { });
+}
+new MutationObserver(() => { clearTimeout(qTimer); qTimer = setTimeout(qScan, 60) }).observe(document.body, { childList: true, subtree: true });
+qScan();
 }
