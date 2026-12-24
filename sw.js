@@ -1,5 +1,5 @@
 // عامل الخدمة: يحفظ واجهة التطبيق، ويحفظ كل جزء عند أول فتح ليعمل بلا اتصال
-const V='maqruat-v14';
+const V='maqruat-v15';
 const CORE=['./','index.html','app.js','idb.js', 'quran.json', 'fonts/amiri-quran.woff2','search-worker.js','import-worker.js','books.json','config.json','manifest.webmanifest','icon-192.png','icon-512.png','data/index.json'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(CORE.map(u=>new Request(u,{cache:'reload'})))).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==V&&k!=='maqruat-books').map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
@@ -18,6 +18,7 @@ self.addEventListener('fetch',e=>{
   if(r.method==='POST'&&new URL(r.url).pathname.endsWith('/share-target')){e.respondWith(takeShare(r));return}
   if(r.method!=='GET')return;
   const u=new URL(r.url);
+  if(u.pathname.includes('/__local/'))return; // ملفات «حصاد» يقدّمها التطبيق نفسه
   // فصول الكتب يديرها التطبيق نفسه (يحفظها ويزيلها بطلب القارئ)
   if(/\/(books\/[^/]+|data)\/t\d+\.json$/.test(u.pathname))return;
   // الواجهة: الشبكة أولًا ثم المخزن، لتصل التحديثات

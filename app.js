@@ -1,7 +1,7 @@
 /* مقروءات — جرد وتكنيش
    مكتبة لقراءة كتب التراث: قراءة متواصلة، وموضوعات، ومقارنات، وإضافة مقروء جديد */
 {
-const APPV = '٢.١٢';
+const APPV = '٢.١٣';
 const $ = s => document.querySelector(s), M = $('#main');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const AN = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
@@ -801,6 +801,15 @@ async function takeShared() {
     else { istat('وصل من المشاركة: ' + v.name + ' — جارٍ إضافته…'); await importBlob(v.blob, v.name) }
   }
 }
+/* --- داخل تطبيق «حصاد»: يرسل كتب تليجرام إلى هنا مباشرة --- */
+window.mqImport = async (url, name) => {
+  try {
+    if (location.hash !== '#add') { location.hash = '#add'; await new Promise(r => setTimeout(r, 500)) }
+    istat('وصل من «حصاد»: ' + name + ' — جارٍ إضافته…');
+    const r = await fetch(url, { cache: 'no-store' }); if (!r.ok) throw new Error('تعذّرت قراءة الملف');
+    await importBlob(await r.blob(), name);
+  } catch (e) { toast('تعذّرت الإضافة: ' + e.message) }
+};
 /* --- الروابط --- */
 function gdIdOf(u) { const m = u.match(/\/d\/([\w-]{20,})/) || u.match(/[?&]id=([\w-]{20,})/); return m && m[1] }
 async function importURL(u) {
