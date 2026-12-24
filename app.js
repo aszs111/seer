@@ -1,7 +1,7 @@
 /* مقروءات — جرد وتكنيش
    مكتبة لقراءة كتب التراث: قراءة متواصلة، وموضوعات، ومقارنات، وإضافة مقروء جديد */
 {
-const APPV = '٢.١١';
+const APPV = '٢.١٢';
 const $ = s => document.querySelector(s), M = $('#main');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const AN = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
@@ -792,6 +792,15 @@ async function importBlob(blob, name, info) {
     await startImport(Object.assign({ t: title, a: '—', ed: '' }, info, { file: new File([text], 'book.txt', { type: 'text/plain' }) }));
   } catch (e) { istat('تعذّرت الإضافة: ' + e.message) }
 }
+/* --- ما يصل من تطبيقات أخرى («دُرج» وغيره) عبر قائمة المشاركة --- */
+async function takeShared() {
+  let ks = []; try { ks = (await idbKeys('share/')).sort() } catch (e) { }
+  for (const k of ks) {
+    const v = await idbGet(k).catch(() => null); await idbDel(k).catch(() => { }); if (!v) continue;
+    if (v.url) { const inp = $('#urlIn'); if (inp) inp.value = v.url; await importURL(v.url) }
+    else { istat('وصل من المشاركة: ' + v.name + ' — جارٍ إضافته…'); await importBlob(v.blob, v.name) }
+  }
+}
 /* --- الروابط --- */
 function gdIdOf(u) { const m = u.match(/\/d\/([\w-]{20,})/) || u.match(/[?&]id=([\w-]{20,})/); return m && m[1] }
 async function importURL(u) {
@@ -1489,6 +1498,7 @@ async function route() {
   if ((m = h.match(/^u-(\d+)(?:-(\d+))?$/))) h = `b-siyar-u-${m[1]}${m[2] ? '-' + m[2] : ''}`;       // روابط الإصدار السابق
   else if ((m = h.match(/^ev-(\d+)$/))) h = 'b-siyar-ev-' + m[1];
   else if (OLD.includes(h)) h = 'b-siyar-' + h;
+  if (h === 'shared') { history.replaceState(null, '', SELF_URL + '#add'); h = 'add'; setTimeout(takeShared, 400) }
   $('#dock').classList.remove('on'); $('#back').hidden = h === 'home'; M.onclick = null;
   if ((m = h.match(/^b-([a-z0-9]+)(?:-(.*))?$/))) {
     const id = m[1], rest = m[2] || '';
